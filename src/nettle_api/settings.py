@@ -1,7 +1,6 @@
-import os
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import AnyHttpUrl, BaseModel, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,9 +21,12 @@ class MongoCfg(BaseModel):
     db_name: str = Field(..., description="Mongo database name")
 
 
-# class ImgurCfg(BaseModel):
-#     client_id: str | None = Field(None, description="Imgur OAuth client id")
-#     client_secret: str | None = Field(None, description="Imgur OAuth client secret")
+class ImgurCfg(BaseModel):
+    base_url: AnyHttpUrl = AnyHttpUrl("https://api.imgur.com/3")
+    client_id: str | None = Field(None, description="Imgur OAuth client id")
+    client_secret: str | None = Field(None, description="Imgur OAuth client secret")
+    access_token: str | None = None
+    refresh_token: str | None = None
 
 
 class MongoSecrets(BaseModel):
@@ -59,7 +61,7 @@ class Settings(BaseSettings):
 
     server: ServerCfg = ServerCfg()
     mongo: MongoCfg
-    # imgur: ImgurCfg
+    imgur: ImgurCfg
 
     secrets: Secrets
 

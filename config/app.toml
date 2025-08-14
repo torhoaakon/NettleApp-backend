@@ -14,8 +14,12 @@ prot = 8000
 uri = "mongodb://localhost:27017"
 db_name = "theNettleIndex_debug"
 
-# [imgur]
-# base_url = "https://api.imgur.com/3"
+[imgur]
+base_url = "https://api.imgur.com/3"
+client_id = "071ca1dd07b4395"
+client_secret = "dc743aa9707461831347970a063fc88fb2865642"
+access_token = "3343d99153a2e7277eb8b7518cabfa7375a98ed1"
+refresh_token = "3c7be28eb6aef49dc080e9404ddb8d4012421830"
 
 # [folders]
 # upload="./media/uploads"

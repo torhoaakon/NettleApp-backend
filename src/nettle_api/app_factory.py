@@ -3,8 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from nettle_api.routes import docs, health
-
+from .imgur_client import ImgurClient, ImgurTokens
+from .routes import docs, health, items
 from .settings import Settings
 
 
@@ -17,6 +17,40 @@ def create_app(settings: Settings) -> FastAPI:
         client = AsyncIOMotorClient(mongo_uri)
         app.state.mongo = client
         app.state.db = client[settings.mongo.db_name]
+
+        # Load tokens (prefer DB over settings so refreshes persist)
+        tokens_doc = await app.state.db.secrets.find_one({"_id": "imgur_tokens"})
+        if tokens_doc and tokens_doc.get("access_token"):
+            tokens = ImgurTokens(
+                tokens_doc["access_token"], tokens_doc["refresh_token"]
+            )
+        else:
+            tokens = ImgurTokens(
+                settings.secrets.imgur.access_token or "",
+                settings.secrets.imgur.refresh_token or "",
+            )
+
+        async def save_tokens(t: ImgurTokens):
+            await app.state.db.secrets.update_one(
+                {"_id": "imgur_tokens"},
+                {
+                    "$set": {
+                        "access_token": t.access_token,
+                        "refresh_token": t.refresh_token,
+                        "updated_at": t.updated_at,
+                    }
+                },
+                upsert=True,
+            )
+
+        app.state.imgur = ImgurClient(
+            base_url=str(settings.imgur.base_url),
+            client_id=settings.imgur.client_id,
+            client_secret=settings.imgur.client_secret,
+            tokens=tokens,
+            save_tokens=save_tokens,
+        )
+
         try:
             yield
         finally:
@@ -26,5 +60,6 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(health.router, prefix="/api")
     app.include_router(docs.router, prefix="/api")
+    app.include_router(items.router)
 
     return app
