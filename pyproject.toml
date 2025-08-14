@@ -1,5 +1,5 @@
 [project]
-name = "fastapi-back"
+name = "nettle-api"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -9,10 +9,13 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "fastapi[standard]>=0.116.1",
+    "motor>=3.7.1",
+    "pydantic>=2.11.7",
+    "pydantic-settings>=2.10.1",
 ]
 
 [project.scripts]
-fastapi-back = "fastapi_back:main"
+nettle-api = "nettle_api:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -20,8 +23,8 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "fastapi-back",
+    "nettle-api",
 ]
 
 [tool.uv.sources]
-fastapi-back = { workspace = true }
+nettle-api = { workspace = true }

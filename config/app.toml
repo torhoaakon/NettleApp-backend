@@ -1,11 +1,21 @@
-OFFLINE=true
 
-APP_NAME="Nettleapp-API"
-PORT=5000
 
-DB_ENTRY_VERSION = "0.2.1"
-IMAGE_UPLOAD_SIZE = 1024
-ENTRIES_PER_PAGE = 10
+[app]
+name ="Nettleapp-API"
 
-[FOLDERS]
-UPLOAD="./media/uploads"
+# db_entry_version = "0.2.1"
+# image_upload_size = 1024
+
+[server]
+host = "127.0.0.1"
+prot = 8000
+
+[mongo]
+uri = "mongodb://localhost:27017"
+db_name = "theNettleIndex_debug"
+
+# [imgur]
+# base_url = "https://api.imgur.com/3"
+
+# [folders]
+# upload="./media/uploads"
