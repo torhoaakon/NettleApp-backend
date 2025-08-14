@@ -1,0 +1,27 @@
+[project]
+name = "fastapi-back"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Nokorot", email = "torhaakon2012@hotmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi[standard]>=0.116.1",
+]
+
+[project.scripts]
+fastapi-back = "fastapi_back:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "fastapi-back",
+]
+
+[tool.uv.sources]
+fastapi-back = { workspace = true }
