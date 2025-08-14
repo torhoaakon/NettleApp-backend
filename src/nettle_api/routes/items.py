@@ -1,67 +1,121 @@
+from __future__ import annotations
+
+import time
+from typing import Dict, Optional
+
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel
 
-from ..imgur_client import ImgurClient
+from ..image_utils import make_variants
 
 router = APIRouter()
 
 
-@router.put("/items/{item_id}")
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class ItemIn(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    owner: Optional[str] = None
+    version: Optional[str] = None
+
+
+@router.put("/items/{item_id}", summary="Upsert item; optional multi-size icon upload")
 async def upsert_item(
     request: Request,
     item_id: str,
-    name: str | None = Form(None),
-    description: str | None = Form(None),
-    owner: str | None = Form(None),
-    version: str | None = Form(None),
-    icon: UploadFile | None = File(None),
+    # JSON fields (Content-Type: application/json)
+    json: Optional[ItemIn] = None,
+    # Multipart form fields (when uploading)
+    name: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    owner: Optional[str] = Form(None),
+    version: Optional[str] = Form(None),
+    icon: Optional[UploadFile] = File(None),
 ):
+    """
+    - If called with JSON only, updates text fields.
+    - If called with multipart + `icon`, generates small/medium/large variants,
+      uploads all to Imgur (authenticated), deletes previously stored versions,
+      and stores the URL map + ids for future delete.
+    """
     db = request.app.state.db
-    imgur: ImgurClient = request.app.state.imgur
+    imgur = request.app.state.imgur  # ImgurClient injected in lifespan
+    col = db.items
 
-    existing = await db.items.find_one({"_id": item_id})
+    existing = await col.find_one({"_id": item_id})
     doc = dict(existing or {"_id": item_id})
 
-    # Field updates…
-    update = {}
+    # Merge fields from body
+    patch: Dict[str, object] = {}
+    if json:
+        patch.update(
+            {
+                k: v
+                for k, v in json.model_dump(exclude_unset=True).items()
+                if v is not None
+            }
+        )
     if name is not None:
-        update["name"] = name
+        patch["name"] = name
     if description is not None:
-        update["description"] = description
+        patch["description"] = description
     if owner is not None:
-        update["owner"] = owner
+        patch["owner"] = owner
     if version is not None:
-        update["version"] = version
+        patch["version"] = version
 
-    # Icon handling
+    # Handle icon upload (multi-size)
     if icon is not None:
-        content = await icon.read()
-        # Upload to account (uses Bearer token; refreshes if needed)
+        if icon.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise HTTPException(400, "Only JPEG, PNG, WEBP allowed.")
+        raw = await icon.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "Image too large (max 5 MB).")
         try:
-            uploaded = await imgur.upload_image(icon.filename or "icon.png", content)
+            variants = make_variants(raw)  # bytes for small/medium/large
+        except Exception as e:
+            raise HTTPException(400, f"Invalid image: {e}")
+
+        # Upload each variant; collect urls and ids
+        urls: Dict[str, str] = {}
+        ids: Dict[str, str] = {}
+        try:
+            for label, v in variants.items():
+                filename = (icon.filename or "icon") + f"_{label}{v['ext']}"
+                up = await imgur.upload_image(filename, v["bytes"])
+                urls[label] = up["link"]
+                if up.get("id"):
+                    ids[label] = up["id"]
+                elif up.get("deletehash"):
+                    ids[label] = up["deletehash"]  # fallback
         except httpx.HTTPStatusError as e:
             raise HTTPException(502, f"Imgur upload failed: {e.response.text[:200]}")
 
-        # Delete old icon (best-effort). You can use id *or* deletehash.
-        old_id = doc.get("icon_id")
-        old_deletehash = doc.get("icon_deletehash")
-        try:
-            if old_id:
-                await imgur.delete_image(old_id)
-            elif old_deletehash:
-                await imgur.delete_image(old_deletehash)
-        except Exception:
-            pass  # log warning
+        # Best-effort delete of old variants (if present)
+        old_meta = doc.get("icon_meta") or {}
+        old_ids: Dict[str, str] = (
+            old_meta.get("ids", {}) if isinstance(old_meta, dict) else {}
+        )
+        for label, old in old_ids.items():
+            try:
+                await imgur.delete_image(old)
+            except Exception:
+                pass  # log warning
 
-        update["icon_url"] = uploaded["link"]
-        update["icon_id"] = uploaded.get("id")  # authenticated id
-        update["icon_deletehash"] = uploaded.get("deletehash")
+        # Store new URLs + ids
+        patch["icon_urls"] = urls
+        patch["icon_meta"] = {"ids": ids}  # keep ids so we can delete next time
 
     # Timestamps
-    from time import time
+    patch["timestamp"] = f"{time.time():.6f}"
+    patch["updated_at"] = now_ms()
 
-    update["timestamp"] = f"{time():.6f}"
-    update["updated_at"] = int(time() * 1000)
-
-    await db.items.update_one({"_id": item_id}, {"$set": update}, upsert=True)
-    return await db.items.find_one({"_id": item_id})
+    await col.update_one({"_id": item_id}, {"$set": patch}, upsert=True)
+    return await col.find_one({"_id": item_id})
