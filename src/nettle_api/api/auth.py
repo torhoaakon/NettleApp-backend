@@ -122,4 +122,4 @@ def verify_jwt(cred: HTTPAuthorizationCredentials = Depends(bearer)) -> UserClai
     return _decode_jwt(cred.credentials)
 
 
-CurrentUser = Annotated[UserClaims, Depends(verify_jwt)]
+CurrentUserClaims = Annotated[UserClaims, Depends(verify_jwt)]
