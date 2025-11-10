@@ -3,17 +3,41 @@ from typing import Annotated
 from bson import ObjectId
 from fastapi import Depends, HTTPException
 from motor.motor_asyncio import AsyncIOMotorDatabase
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from nettle_api.api.auth import UserClaims, verify_jwt
 from nettle_api.deps import get_db
 
 
 class UserProfile(BaseModel):
-    id: ObjectId
+    id: str
     auth_provider: str
     auth_subject: str
     email: str | None = None
+
+
+async def user_by_id(
+    user_id: str,
+    db: AsyncIOMotorDatabase = Depends(get_db),
+) -> UserProfile | None:
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise ValidationError("Invalid user_id")
+
+    user = await db.users.find_one({"_id": oid})
+    if not user:
+        return None
+
+    # convert Mongo doc to API model safely
+    try:
+        user["id"] = str(user["_id"])
+        del user["_id"]
+        return UserProfile(**user)
+    except ValidationError as e:
+        # log error and return None instead of raising
+        print(f"UserProfile validation failed: {e}")
+        return None
 
 
 async def get_or_create_user(
@@ -39,7 +63,7 @@ async def get_or_create_user(
         "email": claims.get("email"),
     }
     result = await db.users.insert_one(user_doc)
-    user_doc["_id"] = result.inserted_id
+    user_doc["id"] = str(result.inserted_id)
     return UserProfile(**user_doc)
 
 

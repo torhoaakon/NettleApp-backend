@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import Request
+from typing import Annotated
+
+from fastapi import Depends, Request
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from nettle_api.imgur_client import ImgurClient
@@ -22,3 +24,6 @@ def get_mongo_client(request: Request) -> AsyncIOMotorClient:
 
 def get_imgur(request: Request) -> ImgurClient:
     return request.app.state.imgur
+
+
+DBClient = Annotated[AsyncIOMotorDatabase, Depends(get_db)]
