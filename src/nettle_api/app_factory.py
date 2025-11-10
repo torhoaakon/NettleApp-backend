@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from .imgur_client import ImgurClient, ImgurTokens
@@ -9,6 +9,7 @@ from .settings import Settings
 
 
 def create_app(settings: Settings) -> FastAPI:
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.settings = settings
@@ -67,8 +68,12 @@ def create_app(settings: Settings) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
 
-    app.include_router(health.router, prefix="/api")
-    app.include_router(docs.router, prefix="/api")
-    app.include_router(entries.router)
+    api_router = APIRouter(prefix="/api")
+
+    api_router.include_router(health.router, prefix="/health")
+    api_router.include_router(docs.router, prefix="/docs")
+    api_router.include_router(entries.router, prefix="/entries")
+
+    app.include_router(api_router)
 
     return app

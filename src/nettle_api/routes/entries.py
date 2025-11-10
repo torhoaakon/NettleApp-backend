@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
-from typing import Annotated, Dict, Optional
+from typing import Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from pymongo.results import UpdateResult
 
@@ -14,7 +13,7 @@ from nettle_api.imgur_client import ImgurClient
 from ..deps import get_db, get_imgur
 from ..image_utils import make_variants
 
-router = APIRouter()
+# ========== Constants ==================
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -25,9 +24,13 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+# ========== Globals ====================
+
+router = APIRouter()
 UserId = str
 
 
+# ========== Schemas ====================
 class EntryIn(BaseModel):
     name: str
     description: Optional[str] = None
@@ -37,13 +40,16 @@ class EntryIn(BaseModel):
 class EntryUp(BaseModel):
     name: Optional[str]
     description: Optional[str] = None
-    owner: UserId
+    owner: UserId  # This one is quesnable
 
 
 # @dataclass(init=True)
 class IconMeta(BaseModel):
     urls: Dict[str, str]
     ids: Dict[str, str]
+
+
+# ========== Helpers ====================
 
 
 async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
@@ -92,6 +98,8 @@ async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta):
             pass  # log warning
 
 
+# ========== Routes ====================
+
 # @router.put("/new_entry", summary="Insert entry; optional multi-size icon upload")
 # async def insert_entry(
 #     request: Request,
@@ -101,10 +109,11 @@ async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta):
 #     pass
 
 
+# I don't want upsert, since I want the db to give me a uuid
 @router.put(
-    "/entries/{entry_id}", summary="Upsert entry; optional multi-size icon upload"
+    "/update/{entry_id}", summary="Update entry; optional multi-size icon upload"
 )
-async def upsert_entry(
+async def update_entry(
     request: Request,
     entry_id: str,
     # JSON fields (Content-Type: application/json)
@@ -120,6 +129,9 @@ async def upsert_entry(
     imgur = get_imgur(request)
 
     existing = await col.find_one({"_id": entry_id})
+    if not existing:
+        raise HTTPException(status_code=500, detail="Entry was not found.")
+
     doc = dict(existing or {"_id": entry_id})
 
     # Merge fields from body

@@ -6,7 +6,7 @@ from ..settings import Settings
 router = APIRouter()
 
 
-@router.get("/health")
+@router.get("/")
 async def health(settings: Settings = Depends(get_settings)):
     return {
         "ok": True,
