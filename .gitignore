@@ -1,4 +1,9 @@
+
+# Python
 .venv
-.session.vim
 __pycache__
 *.pyc
+
+# Other
+tmp.sh
+.session.vim

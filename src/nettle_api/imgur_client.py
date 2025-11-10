@@ -20,7 +20,7 @@ class ImgurClient:
         client_id: str,
         client_secret: str,
         tokens: ImgurTokens,
-        save_tokens: Callable[[ImgurTokens], None],
+        save_tokens: Callable[[ImgurTokens], Awaitable[None]],
     ):
         self.base_url = base_url.rstrip("/")
         self.client_id = client_id

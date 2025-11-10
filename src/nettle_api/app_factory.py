@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from .imgur_client import ImgurClient, ImgurTokens
-from .routes import docs, health, items
+from .routes import docs, entries, health
 from .settings import Settings
 
 
@@ -15,6 +15,7 @@ def create_app(settings: Settings) -> FastAPI:
 
         mongo_uri = settings.secrets.mongo.uri
         client = AsyncIOMotorClient(mongo_uri)
+
         app.state.mongo = client
         app.state.db = client[settings.mongo.db_name]
 
@@ -43,6 +44,14 @@ def create_app(settings: Settings) -> FastAPI:
                 upsert=True,
             )
 
+        assert settings.imgur is not None, "Please set imgur settings, they are missing"
+        assert (
+            settings.imgur.client_id is not None
+        ), "Please set imgur settings, 'client_id' missing"
+        assert (
+            settings.imgur.client_secret is not None
+        ), "Please set imgur settings, 'client_secret' missing"
+
         app.state.imgur = ImgurClient(
             base_url=str(settings.imgur.base_url),
             client_id=settings.imgur.client_id,
@@ -60,6 +69,6 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(health.router, prefix="/api")
     app.include_router(docs.router, prefix="/api")
-    app.include_router(items.router)
+    app.include_router(entries.router)
 
     return app
