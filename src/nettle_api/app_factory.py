@@ -1,7 +1,13 @@
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
+
+from nettle_api.api.routes import user
 
 from .imgur_client import ImgurClient, ImgurTokens
 from .routes import docs, entries, health
@@ -73,6 +79,7 @@ def create_app(settings: Settings) -> FastAPI:
     api_router.include_router(health.router, prefix="/health")
     api_router.include_router(docs.router, prefix="/docs")
     api_router.include_router(entries.router, prefix="/entries")
+    api_router.include_router(user.router, prefix="/user")
 
     app.include_router(api_router)
 
