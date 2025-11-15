@@ -11,7 +11,7 @@ from nettle_api.api.routes import user
 
 from .db import init_db
 from .imgur_client import ImgurClient, ImgurTokens
-from .routes import docs, entries, health
+from .routes import entries, health
 from .settings import Settings
 
 
@@ -79,7 +79,6 @@ def create_app(settings: Settings) -> FastAPI:
     api_router = APIRouter(prefix="/api")
 
     api_router.include_router(health.router, prefix="/health")
-    api_router.include_router(docs.router, prefix="/docs")
     api_router.include_router(entries.router, prefix="/entries")
     api_router.include_router(user.router, prefix="/user")
 

@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from bson import ObjectId
 from fastapi import Depends, HTTPException
-from motor.motor_asyncio import AsyncIOMotorDatabase
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
+from sqlalchemy import select
 
 from nettle_api.api.auth import UserClaims, verify_jwt
-from nettle_api.deps import get_db
+from nettle_api.deps import DBClient
+from nettle_api.models import User
 
 
 class UserProfile(BaseModel):
@@ -16,55 +16,49 @@ class UserProfile(BaseModel):
     email: str | None = None
 
 
-async def user_by_id(
-    user_id: str,
-    db: AsyncIOMotorDatabase = Depends(get_db),
-) -> UserProfile | None:
-    try:
-        oid = ObjectId(user_id)
-    except Exception:
-        raise ValidationError("Invalid user_id")
+def _to_profile(user: User) -> UserProfile:
+    return UserProfile(
+        id=user.id,
+        auth_provider=user.auth_provider,
+        auth_subject=user.auth_subject,
+        email=user.email,
+    )
 
-    user = await db.users.find_one({"_id": oid})
+
+def user_by_id(user_id: str, db: DBClient) -> UserProfile | None:
+    user = db.get(User, user_id)
     if not user:
         return None
-
-    # convert Mongo doc to API model safely
-    try:
-        user["id"] = str(user["_id"])
-        del user["_id"]
-        return UserProfile(**user)
-    except ValidationError as e:
-        # log error and return None instead of raising
-        print(f"UserProfile validation failed: {e}")
-        return None
+    return _to_profile(user)
 
 
-async def get_or_create_user(
-    db: AsyncIOMotorDatabase = Depends(get_db),
+def get_or_create_user(
+    db: DBClient,
     claims: UserClaims = Depends(verify_jwt),
 ) -> UserProfile:
     sub = claims.get("sub")
     if not sub:
         raise HTTPException(status_code=401, detail="JWT missing 'sub' claim")
 
-    user = await db.users.find_one({"auth_provider": "auth0", "auth_subject": sub})
+    stmt = select(User).where(
+        User.auth_provider == "auth0",
+        User.auth_subject == sub,
+    )
+    user = db.execute(stmt).scalar_one_or_none()
     if user:
         email = claims.get("email")
-        if email and user.get("email") != email:
-            await db.users.update_one({"_id": user["_id"]}, {"$set": {"email": email}})
-            user["email"] = email
-        return user
+        if email and user.email != email:
+            user.email = email
+        return _to_profile(user)
 
-    # create new
-    user_doc = {
-        "auth_provider": "auth0",
-        "auth_subject": sub,
-        "email": claims.get("email"),
-    }
-    result = await db.users.insert_one(user_doc)
-    user_doc["id"] = str(result.inserted_id)
-    return UserProfile(**user_doc)
+    new_user = User(
+        auth_provider="auth0",
+        auth_subject=sub,
+        email=claims.get("email"),
+    )
+    db.add(new_user)
+    db.flush()
+    return _to_profile(new_user)
 
 
 CurUser = Annotated[UserProfile, Depends(get_or_create_user)]
