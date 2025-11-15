@@ -1,15 +1,9 @@
 from __future__ import annotations
 
 from logging.config import fileConfig
-from pathlib import Path
-import sys
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
-
-# Ensure the nettle_api package is importable when running Alembic directly
-ROOT_DIR = Path(__file__).resolve().parents[1]
-sys.path.append(str(ROOT_DIR))
 
 from nettle_api.db import Base, DATABASE_URL  # noqa: E402
 from nettle_api import models  # noqa: F401,E402
