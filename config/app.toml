@@ -10,10 +10,6 @@ name ="Nettleapp-API"
 host = "127.0.0.1"
 prot = 8000
 
-[mongo]
-uri = "mongodb://localhost:27017"
-db_name = "theNettleIndex_debug"
-
 [imgur]
 base_url = "https://api.imgur.com/3"
 client_id = "071ca1dd07b4395"

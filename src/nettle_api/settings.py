@@ -13,24 +13,12 @@ class ServerCfg(BaseModel):
     port: int = 8000
 
 
-class MongoCfg(BaseModel):
-    # uri: str
-    # db_name: str
-    # Explicitly required (no default/empty string)
-    uri: str = Field(..., description="Mongo connection string, e.g. mongodb+srv://…")
-    db_name: str = Field(..., description="Mongo database name")
-
-
 class ImgurCfg(BaseModel):
     base_url: AnyHttpUrl = AnyHttpUrl("https://api.imgur.com/3")
     client_id: str | None = Field(None, description="Imgur OAuth client id")
     client_secret: str | None = Field(None, description="Imgur OAuth client secret")
     access_token: str | None = None
     refresh_token: str | None = None
-
-
-class MongoSecrets(BaseModel):
-    uri: str
 
 
 class ImgurSecrets(BaseModel):
@@ -41,14 +29,13 @@ class ImgurSecrets(BaseModel):
 
 
 class Secrets(BaseModel):
-    mongo: MongoSecrets
     imgur: ImgurSecrets
 
 
 class Settings(BaseSettings):
     """
     Loads from (in order of precedence):
-      1) Environment variables (including nested like MONGO__URI)
+      1) Environment variables (including nested like IMGUR__CLIENT_ID)
       2) config/secrets.env (KEY=VALUE lines)  [we inject into env]
       3) config/app.local.toml (optional)
       4) config/app.toml (defaults)
@@ -60,10 +47,9 @@ class Settings(BaseSettings):
     )
 
     server: ServerCfg = ServerCfg()
-    mongo: MongoCfg
     imgur: ImgurCfg
 
-    secrets: Secrets
+    secrets: Secrets | None = None
 
     @classmethod
     def load(

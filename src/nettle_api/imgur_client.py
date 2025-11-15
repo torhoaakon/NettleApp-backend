@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import time
+import inspect
 from typing import Awaitable, Callable
 
 import httpx
+
+
+SaveTokensFunc = Callable[[ImgurTokens], Awaitable[None] | None]
 
 
 class ImgurTokens:
@@ -20,7 +24,7 @@ class ImgurClient:
         client_id: str,
         client_secret: str,
         tokens: ImgurTokens,
-        save_tokens: Callable[[ImgurTokens], Awaitable[None]],
+        save_tokens: SaveTokensFunc,
     ):
         self.base_url = base_url.rstrip("/")
         self.client_id = client_id
@@ -49,7 +53,9 @@ class ImgurClient:
             if "refresh_token" in data and data["refresh_token"]:
                 self.tokens.refresh_token = data["refresh_token"]
             self.tokens.updated_at = int(time.time())
-            self.save_tokens(self.tokens)
+            result = self.save_tokens(self.tokens)
+            if inspect.isawaitable(result):
+                await result
 
     async def _authed_request(self, method: str, url: str, **kwargs):
         # Try once with current token; if 401, refresh and retry once

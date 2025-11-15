@@ -5,14 +5,54 @@ load_dotenv()
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
-from motor.motor_asyncio import AsyncIOMotorClient
 
 from nettle_api.api.routes import user
 
-from .db import init_db
+from .db import SessionLocal, init_db
 from .imgur_client import ImgurClient, ImgurTokens
+from .models import ImgurToken
 from .routes import entries, health
 from .settings import Settings
+
+
+def _load_or_seed_tokens(settings: Settings) -> ImgurTokens:
+    """Load Imgur tokens from SQLite, or seed them from settings."""
+    with SessionLocal() as session:
+        token = session.get(ImgurToken, 1)
+        if token:
+            tokens = ImgurTokens(token.access_token, token.refresh_token)
+            tokens.updated_at = token.updated_at
+            return tokens
+
+    src = settings.secrets.imgur if settings.secrets else settings.imgur
+    access = src.access_token or ""
+    refresh = src.refresh_token or ""
+    tokens = ImgurTokens(access, refresh)
+
+    with SessionLocal() as session:
+        session.merge(
+            ImgurToken(
+                id=1,
+                access_token=tokens.access_token,
+                refresh_token=tokens.refresh_token,
+                updated_at=tokens.updated_at,
+            )
+        )
+        session.commit()
+
+    return tokens
+
+
+def _save_tokens(tokens: ImgurTokens) -> None:
+    with SessionLocal() as session:
+        token = session.get(ImgurToken, 1)
+        if not token:
+            token = ImgurToken(id=1)
+            session.add(token)
+        token.access_token = tokens.access_token
+        token.refresh_token = tokens.refresh_token
+        token.updated_at = tokens.updated_at
+        session.commit()
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -22,36 +62,7 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.settings = settings
         init_db()
 
-        mongo_uri = settings.secrets.mongo.uri
-        client = AsyncIOMotorClient(mongo_uri)
-
-        app.state.mongo = client
-        app.state.db = client[settings.mongo.db_name]
-
-        # Load tokens (prefer DB over settings so refreshes persist)
-        tokens_doc = await app.state.db.secrets.find_one({"_id": "imgur_tokens"})
-        if tokens_doc and tokens_doc.get("access_token"):
-            tokens = ImgurTokens(
-                tokens_doc["access_token"], tokens_doc["refresh_token"]
-            )
-        else:
-            tokens = ImgurTokens(
-                settings.secrets.imgur.access_token or "",
-                settings.secrets.imgur.refresh_token or "",
-            )
-
-        async def save_tokens(t: ImgurTokens):
-            await app.state.db.secrets.update_one(
-                {"_id": "imgur_tokens"},
-                {
-                    "$set": {
-                        "access_token": t.access_token,
-                        "refresh_token": t.refresh_token,
-                        "updated_at": t.updated_at,
-                    }
-                },
-                upsert=True,
-            )
+        tokens = _load_or_seed_tokens(settings)
 
         assert settings.imgur is not None, "Please set imgur settings, they are missing"
         assert (
@@ -66,13 +77,11 @@ def create_app(settings: Settings) -> FastAPI:
             client_id=settings.imgur.client_id,
             client_secret=settings.imgur.client_secret,
             tokens=tokens,
-            save_tokens=save_tokens,
+            save_tokens=_save_tokens,
         )
 
         try:
             yield
-        finally:
-            client.close()
 
     app = FastAPI(lifespan=lifespan)
 
