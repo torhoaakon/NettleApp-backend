@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-import time
-from datetime import datetime
 from typing import Dict, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, ValidationError
-from pymongo.results import InsertOneResult, UpdateResult
-
 from nettle_api.imgur_client import ImgurClient
+from nettle_api.models import Entry
 from nettle_api.users import CurUser
 from nettle_api.utils import utcnow
 
-from ..deps import DBClient, get_db, get_imgur
+from ..deps import DBClient, get_imgur
 from ..image_utils import make_variants
 
 # ========== Constants ==================
@@ -21,10 +18,6 @@ from ..image_utils import make_variants
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 DB_ENTRY_VERSION = "0.2.6"
-
-
-def now_ms() -> int:
-    return int(time.time() * 1000)
 
 
 # ========== Globals ====================
@@ -91,21 +84,30 @@ async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
     return IconMeta(urls=urls, ids=ids)
 
 
-async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta):
-
-    raise Exception("Not yet implemented")
-
-    # Best-effort delete of old variants (if present)
-    old_meta = doc.get("icon_meta") or {}
-    old_ids: Dict[str, str] = (
-        old_meta.get("ids", {}) if isinstance(old_meta, dict) else {}
-    )
-
+async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta) -> None:
+    """Best-effort delete of old variants (if present)."""
     for label, old in meta.ids.items():
         try:
             await imgur.delete_image(old)
         except Exception:
-            pass  # log warning
+            pass  # TODO: log warning once logger available
+
+
+def entry_to_schema(entry: Entry) -> EntryOut:
+    icon_meta = IconMeta(
+        urls=entry.icon_urls or {},
+        ids=entry.icon_ids or {},
+    )
+    return EntryOut(
+        id=entry.id,
+        name=entry.name,
+        description=entry.description or "",
+        icon=icon_meta,
+        created_at=entry.created_at,
+        created_by=entry.created_by,
+        last_modified=entry.last_modified,
+        last_modified_by=entry.last_modified_by,
+    )
 
 
 def internal_model_error(model_name: str, exc: ValidationError) -> HTTPException:
@@ -136,31 +138,31 @@ async def new_entry(
       uploads all to Imgur (authenticated), deletes previously stored versions,
       and stores the URL map + ids for future delete.
     """
-    col = db.entries
+    if not json.name:
+        raise HTTPException(status_code=400, detail="Entry name is required")
 
-    entry_doc = {}
-
-    # Handle icon upload (multi-size)
+    icon_meta: IconMeta | None = None
     if icon is not None:
         icon_meta = await handle_icon_upload(imgur, icon)
 
-        # Store new URLs + ids
-        # patch["icon_urls"] = urls
-        # patch["icon_meta"] = {"ids": ids}  # keep ids so we can delete next time
-        entry_doc["icon"] = icon_meta
+    now = utcnow().timestamp()
+    entry = Entry(
+        name=json.name,
+        description=json.description,
+        created_at=now,
+        created_by=user.id,
+        last_modified=now,
+        last_modified_by=user.id,
+    )
+    if icon_meta:
+        entry.icon_urls = icon_meta.urls
+        entry.icon_ids = icon_meta.ids
 
-    entry_doc["name"] = json.name
-    entry_doc["description"] = json.description
-    entry_doc["created_at"] = utcnow().timestamp()
-    entry_doc["created_by"] = user.id
-    entry_doc["last_modified"] = utcnow().timestamp()
-    entry_doc["last_modified_by"] = user.id
-
-    res: InsertOneResult = await col.insert_one({"$set": entry_doc})
-    entry_doc["id"] = str(res.inserted_id)
+    db.add(entry)
+    db.flush()
 
     try:
-        return EntryOut(**entry_doc)
+        return entry_to_schema(entry)
     except ValidationError as e:
         raise internal_model_error("EntryOut", e)
 
@@ -183,43 +185,32 @@ async def update_entry(
       uploads all to Imgur (authenticated), deletes previously stored versions,
       and stores the URL map + ids for future delete.
     """
-    col = db.entries
-
-    doc = await col.find_one({"_id": entry_id})
-    if not doc:
-        raise HTTPException(status_code=500, detail="Entry was not found.")
+    entry: Entry | None = db.get(Entry, entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Entry was not found.")
 
     # TODO: Check whether the user is authorized for this change
 
-    # Merge fields from body
-    patch = {}
-
-    patch["last_modified"] = now_ms()
-    patch["last_modified_by"] = user.id
-
     if json.name:
-        patch["name"] = json.name
-    if json.description:
-        patch["description"] = json.description
+        entry.name = json.name
+    if json.description is not None:
+        entry.description = json.description
 
-    doc |= patch
+    entry.last_modified = utcnow().timestamp()
+    entry.last_modified_by = user.id
 
-    # Handle icon upload (multi-size)
     if icon is not None:
-        icon_meta: IconMeta = await handle_icon_upload(imgur, icon)
-        doc["icon"] = patch["icon"] = icon_meta
-
-        old_meta = doc.get("icon")
-        if old_meta is not None:
-            await delete_old_imgur_images(imgur, IconMeta.model_validate_json(old_meta))
-
-    _: UpdateResult = await col.update_one(
-        {"_id": entry_id}, {"$set": patch}, upsert=True
-    )
+        new_icon_meta = await handle_icon_upload(imgur, icon)
+        old_icon_meta = IconMeta(
+            urls=entry.icon_urls or {},
+            ids=entry.icon_ids or {},
+        )
+        entry.icon_urls = new_icon_meta.urls
+        entry.icon_ids = new_icon_meta.ids
+        if old_icon_meta.ids:
+            await delete_old_imgur_images(imgur, old_icon_meta)
 
     try:
-        doc["id"] = str(doc["_id"])
-        del doc["_id"]
-        return EntryOut(**doc)
+        return entry_to_schema(entry)
     except ValidationError as e:
         raise internal_model_error("EntryOut", e)

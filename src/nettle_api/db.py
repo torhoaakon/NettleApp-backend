@@ -23,6 +23,9 @@ Base = declarative_base()
 
 def init_db() -> None:
     """Create tables for all models inheriting from Base."""
+    # Import models to ensure metadata is populated before create_all
+    from . import models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
 
 

@@ -9,6 +9,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from nettle_api.api.routes import user
 
+from .db import init_db
 from .imgur_client import ImgurClient, ImgurTokens
 from .routes import docs, entries, health
 from .settings import Settings
@@ -19,6 +20,7 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.settings = settings
+        init_db()
 
         mongo_uri = settings.secrets.mongo.uri
         client = AsyncIOMotorClient(mongo_uri)
