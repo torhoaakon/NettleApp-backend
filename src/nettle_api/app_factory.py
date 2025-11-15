@@ -82,6 +82,8 @@ def create_app(settings: Settings) -> FastAPI:
 
         try:
             yield
+        finally:
+            pass
 
     app = FastAPI(lifespan=lifespan)
 

@@ -1,12 +1,12 @@
 import uvicorn
-from fastapi import FastAPI
 
-from .app_factory import create_app
-from .settings import Settings
-
-settings: Settings = Settings.load()
-app: FastAPI = create_app(settings)
+__all__ = ["main"]
 
 
 def main() -> None:
+    from .settings import Settings
+    from .app_factory import create_app
+
+    settings = Settings.load()
+    app = create_app(settings)
     uvicorn.run(app, host=settings.server.host, port=settings.server.port, reload=True)
