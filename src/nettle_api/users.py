@@ -2,11 +2,11 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from nettle_api.api.auth import UserClaims, verify_jwt
 from nettle_api.deps import DBClient
 from nettle_api.models import User
+from nettle_api.services.users import UserService
 
 
 class UserProfile(BaseModel):
@@ -26,7 +26,7 @@ def _to_profile(user: User) -> UserProfile:
 
 
 def user_by_id(user_id: str, db: DBClient) -> UserProfile | None:
-    user = db.get(User, user_id)
+    user = UserService(db).get_by_id(user_id)
     if not user:
         return None
     return _to_profile(user)
@@ -40,24 +40,19 @@ def get_or_create_user(
     if not sub:
         raise HTTPException(status_code=401, detail="JWT missing 'sub' claim")
 
-    stmt = select(User).where(
-        User.auth_provider == "auth0",
-        User.auth_subject == sub,
-    )
-    user = db.execute(stmt).scalar_one_or_none()
+    service = UserService(db)
+    user = service.get_by_auth("auth0", sub)
     if user:
         email = claims.get("email")
         if email and user.email != email:
             user.email = email
         return _to_profile(user)
 
-    new_user = User(
-        auth_provider="auth0",
-        auth_subject=sub,
+    new_user = service.create_user(
+        provider="auth0",
+        subject=sub,
         email=claims.get("email"),
     )
-    db.add(new_user)
-    db.flush()
     return _to_profile(new_user)
 
 

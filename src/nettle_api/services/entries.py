@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from nettle_api.models import Entry
+
+
+class EntryService:
+    def __init__(self, session: Session):
+        self.session = session
+
+    def create_entry(
+        self,
+        *,
+        name: str,
+        description: str | None,
+        user_id: str,
+        timestamp: float,
+        icon_urls: Mapping[str, str] | None = None,
+        icon_ids: Mapping[str, str] | None = None,
+    ) -> Entry:
+        entry = Entry(
+            name=name,
+            description=description,
+            created_at=timestamp,
+            created_by=user_id,
+            last_modified=timestamp,
+            last_modified_by=user_id,
+        )
+        if icon_urls:
+            entry.icon_urls = dict(icon_urls)
+        if icon_ids:
+            entry.icon_ids = dict(icon_ids)
+
+        self.session.add(entry)
+        self.session.flush()
+        return entry
+
+    def get_entry(self, entry_id: str) -> Entry | None:
+        return self.session.get(Entry, entry_id)
+
+    def update_entry(
+        self,
+        entry: Entry,
+        *,
+        updated_by: str,
+        timestamp: float,
+        name: str | None = None,
+        description: str | None = None,
+        icon_urls: Mapping[str, str] | None = None,
+        icon_ids: Mapping[str, str] | None = None,
+    ) -> Entry:
+        if name:
+            entry.name = name
+        if description is not None:
+            entry.description = description
+        if icon_urls is not None:
+            entry.icon_urls = dict(icon_urls)
+        if icon_ids is not None:
+            entry.icon_ids = dict(icon_ids)
+
+        entry.last_modified = timestamp
+        entry.last_modified_by = updated_by
+        return entry

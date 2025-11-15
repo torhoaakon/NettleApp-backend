@@ -12,6 +12,7 @@ from nettle_api.utils import utcnow
 
 from ..deps import DBClient, get_imgur
 from ..image_utils import make_variants
+from ..services.entries import EntryService
 
 # ========== Constants ==================
 
@@ -141,25 +142,20 @@ async def new_entry(
     if not json.name:
         raise HTTPException(status_code=400, detail="Entry name is required")
 
+    service = EntryService(db)
     icon_meta: IconMeta | None = None
     if icon is not None:
         icon_meta = await handle_icon_upload(imgur, icon)
 
-    now = utcnow().timestamp()
-    entry = Entry(
+    timestamp = utcnow().timestamp()
+    entry = service.create_entry(
         name=json.name,
         description=json.description,
-        created_at=now,
-        created_by=user.id,
-        last_modified=now,
-        last_modified_by=user.id,
+        user_id=user.id,
+        timestamp=timestamp,
+        icon_urls=icon_meta.urls if icon_meta else None,
+        icon_ids=icon_meta.ids if icon_meta else None,
     )
-    if icon_meta:
-        entry.icon_urls = icon_meta.urls
-        entry.icon_ids = icon_meta.ids
-
-    db.add(entry)
-    db.flush()
 
     try:
         return entry_to_schema(entry)
@@ -185,32 +181,36 @@ async def update_entry(
       uploads all to Imgur (authenticated), deletes previously stored versions,
       and stores the URL map + ids for future delete.
     """
-    entry: Entry | None = db.get(Entry, entry_id)
+    service = EntryService(db)
+    entry = service.get_entry(entry_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Entry was not found.")
 
     # TODO: Check whether the user is authorized for this change
 
-    if json.name:
-        entry.name = json.name
-    if json.description is not None:
-        entry.description = json.description
-
-    entry.last_modified = utcnow().timestamp()
-    entry.last_modified_by = user.id
-
+    timestamp = utcnow().timestamp()
+    old_icon_meta = IconMeta(
+        urls=entry.icon_urls or {},
+        ids=entry.icon_ids or {},
+    )
+    new_icon_meta: IconMeta | None = None
     if icon is not None:
         new_icon_meta = await handle_icon_upload(imgur, icon)
-        old_icon_meta = IconMeta(
-            urls=entry.icon_urls or {},
-            ids=entry.icon_ids or {},
-        )
-        entry.icon_urls = new_icon_meta.urls
-        entry.icon_ids = new_icon_meta.ids
-        if old_icon_meta.ids:
-            await delete_old_imgur_images(imgur, old_icon_meta)
+
+    updated_entry = service.update_entry(
+        entry,
+        updated_by=user.id,
+        timestamp=timestamp,
+        name=json.name,
+        description=json.description,
+        icon_urls=new_icon_meta.urls if new_icon_meta else None,
+        icon_ids=new_icon_meta.ids if new_icon_meta else None,
+    )
+
+    if new_icon_meta and old_icon_meta.ids:
+        await delete_old_imgur_images(imgur, old_icon_meta)
 
     try:
-        return entry_to_schema(entry)
+        return entry_to_schema(updated_entry)
     except ValidationError as e:
         raise internal_model_error("EntryOut", e)
