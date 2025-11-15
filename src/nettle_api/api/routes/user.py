@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from nettle_api.api.auth import CurrentUserClaims, UserClaims
-from nettle_api.users import CurUser
+from nettle_api.deps import CurUser
 
 router = APIRouter()
 

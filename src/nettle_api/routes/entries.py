@@ -7,10 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, ValidationError
 from nettle_api.imgur_client import ImgurClient
 from nettle_api.models import Entry
-from nettle_api.users import CurUser
 from nettle_api.utils import utcnow
 
-from ..deps import DBClient, get_imgur
+from ..deps import CurUser, DBClient, get_imgur
 from ..image_utils import make_variants
 from ..services.entries import EntryService
 
