@@ -7,14 +7,14 @@ from typing import Awaitable, Callable
 import httpx
 
 
-SaveTokensFunc = Callable[[ImgurTokens], Awaitable[None] | None]
-
-
 class ImgurTokens:
     def __init__(self, access_token: str, refresh_token: str):
         self.access_token = access_token
         self.refresh_token = refresh_token
         self.updated_at = int(time.time())
+
+
+SaveTokensFunc = Callable[[ImgurTokens], Awaitable[None] | None]
 
 
 class ImgurClient:
