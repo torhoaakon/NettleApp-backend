@@ -12,3 +12,8 @@
 - Run all migrations (and create the SQLite file if needed): `uv run alembic upgrade head`. Set `NETTLE_DB_FILE=…` before the command if you keep the DB elsewhere.
 - Generate a new migration after changing SQLAlchemy models: `uv run alembic revision --autogenerate -m "short description"`, then inspect and commit the generated file under `migrations/versions/`.
 - When preparing for Postgres, point `NETTLE_DB_FILE` (or a future `DATABASE_URL`) at your Postgres DSN before running the same commands so migrations apply to the correct database.
+
+### Admin helpers
+
+- List stored users (helpful to find Auth0 subjects or emails): `UV_CACHE_DIR=.uv-cache uv run python scripts/list_users.py`
+- Grant the built-in `admin` role to an existing user: `UV_CACHE_DIR=.uv-cache uv run python scripts/grant_admin_role.py --email you@example.com` (or pass `--subject auth0|abc123`). This bootstraps the first administrator without touching Auth0 directly.
