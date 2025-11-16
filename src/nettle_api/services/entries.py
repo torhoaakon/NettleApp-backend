@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import Entry
+from nettle_api.models import Entry, EntryAudience
 
 
 class EntryService:
@@ -41,6 +42,23 @@ class EntryService:
 
     def get_entry(self, entry_id: str) -> Entry | None:
         return self.session.get(Entry, entry_id)
+
+    def list_entry_audience_ids(self, entry_id: str) -> list[str]:
+        stmt = select(EntryAudience.audience_id).where(
+            EntryAudience.entry_id == entry_id
+        )
+        return sorted(row[0] for row in self.session.execute(stmt))
+
+    def replace_entry_audiences(
+        self, entry: Entry, audience_ids: Iterable[str]
+    ) -> list[str]:
+        ids = sorted({aud_id for aud_id in audience_ids})
+        self.session.execute(
+            delete(EntryAudience).where(EntryAudience.entry_id == entry.id)
+        )
+        for aud_id in ids:
+            self.session.add(EntryAudience(entry_id=entry.id, audience_id=aud_id))
+        return ids
 
     def update_entry(
         self,

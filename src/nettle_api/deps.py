@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from nettle_api.db import get_session
-from nettle_api.imgur_client import ImgurClient
 from nettle_api.api.auth import UserClaims, verify_jwt
-from nettle_api.models import User
+from nettle_api.imgur_client import ImgurClient
+from nettle_api.models import Role, User
+from nettle_api.services.roles import RoleService
 from nettle_api.services.users import UserService
 
 from .settings import Settings
@@ -34,10 +36,21 @@ def get_user_service(db: DBClient) -> UserService:
     return UserService(db)
 
 
+@dataclass
+class CurrentUserContext:
+    user: User
+    roles: list[Role]
+    audience_ids: set[str]
+    is_admin: bool
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self.user, item)
+
+
 def get_current_user(
     service: UserService = Depends(get_user_service),
     claims: UserClaims = Depends(verify_jwt),
-) -> User:
+) -> CurrentUserContext:
     sub = claims.get("sub")
     if not sub:
         raise HTTPException(status_code=401, detail="JWT missing 'sub' claim")
@@ -47,13 +60,24 @@ def get_current_user(
         email = claims.get("email")
         if email and user.email != email:
             user.email = email
-        return user
+    else:
+        user = service.create_user(
+            provider="auth0",
+            subject=sub,
+            email=claims.get("email"),
+        )
 
-    return service.create_user(
-        provider="auth0",
-        subject=sub,
-        email=claims.get("email"),
+    role_service = RoleService(service.session)
+    roles = role_service.get_roles_for_user(user.id)
+    audience_ids = role_service.get_audience_ids_for_roles(role.id for role in roles)
+    is_admin = any(role.is_admin for role in roles)
+
+    return CurrentUserContext(
+        user=user,
+        roles=roles,
+        audience_ids=audience_ids,
+        is_admin=is_admin,
     )
 
 
-CurUser = Annotated[User, Depends(get_current_user)]
+CurUser = Annotated[CurrentUserContext, Depends(get_current_user)]
