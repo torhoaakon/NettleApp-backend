@@ -15,7 +15,6 @@ from .models import Audience, ImgurToken, Role, RoleAudience
 from .routes import entries, health, roles
 from .settings import Settings
 
-
 DEFAULT_AUDIENCES: list[tuple[str, str]] = [
     ("resident", "Resident-only content"),
     ("woffer", "Work-off resident content"),
@@ -88,6 +87,7 @@ def _save_tokens(tokens: ImgurTokens) -> None:
         token.refresh_token = tokens.refresh_token
         token.updated_at = tokens.updated_at
         session.commit()
+
 
 def _seed_roles_and_audiences() -> None:
     with SessionLocal() as session:
@@ -190,7 +190,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     api_router.include_router(health.router, prefix="/health")
     api_router.include_router(entries.router, prefix="/entries")
-    api_router.include_router(roles.router)
+    api_router.include_router(roles.router, prefix="/roles")
     api_router.include_router(user.router, prefix="/user")
 
     app.include_router(api_router)
