@@ -12,14 +12,14 @@ os.environ.setdefault("AUTH0_AUDIENCE", "https://example.auth0.com/api")
 
 from nettle_api.api.auth import verify_jwt
 from nettle_api.api.routes import user as user_routes
-from nettle_api.deps import get_current_user
-from nettle_api.models import User
+from nettle_api.deps import CurrentUserContext, get_current_user
+from nettle_api.models import Role, User
 
 
 @contextmanager
 def user_api_client(
     claims: dict[str, str],
-    user: User,
+    user: CurrentUserContext,
 ) -> Iterator[TestClient]:
     app = FastAPI()
     app.include_router(user_routes.router, prefix="/api/user")
@@ -29,6 +29,25 @@ def user_api_client(
 
     with TestClient(app) as client:
         yield client
+
+
+def build_context(
+    user: User,
+    *,
+    role_names: list[str] | None = None,
+    audience_ids: set[str] | None = None,
+    is_admin: bool = False,
+) -> CurrentUserContext:
+    roles = [
+        Role(id=f"role-{idx}", name=name, description=None, is_admin=False)
+        for idx, name in enumerate(role_names or [], start=1)
+    ]
+    return CurrentUserContext(
+        user=user,
+        roles=roles,
+        audience_ids=set(audience_ids or set()),
+        is_admin=is_admin,
+    )
 
 
 def test_user_me_relays_jwt_claims() -> None:
@@ -41,7 +60,9 @@ def test_user_me_relays_jwt_claims() -> None:
         email="me@example.com",
     )
 
-    with user_api_client(claims=claims, user=user) as client:
+    context = build_context(user)
+
+    with user_api_client(claims=claims, user=context) as client:
         resp = client.get("/api/user/me")
 
     assert resp.status_code == 200
@@ -57,7 +78,14 @@ def test_user_profile_returns_db_user_fields() -> None:
         email="user@example.com",
     )
 
-    with user_api_client(claims=claims, user=user) as client:
+    context = build_context(
+        user,
+        role_names=["Resident"],
+        audience_ids={"aud-resident"},
+        is_admin=False,
+    )
+
+    with user_api_client(claims=claims, user=context) as client:
         resp = client.get("/api/user/profile")
 
     assert resp.status_code == 200
@@ -66,4 +94,7 @@ def test_user_profile_returns_db_user_fields() -> None:
         "auth_provider": "auth0",
         "auth_subject": "auth0|other",
         "email": "user@example.com",
+        "roles": ["Resident"],
+        "audiences": ["aud-resident"],
+        "is_admin": False,
     }

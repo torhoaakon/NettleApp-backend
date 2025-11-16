@@ -5,14 +5,49 @@ load_dotenv()
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from sqlalchemy import select
 
 from nettle_api.api.routes import user
 
 from .db import SessionLocal, init_db
 from .imgur_client import ImgurClient, ImgurTokens
-from .models import ImgurToken
+from .models import Audience, ImgurToken, Role, RoleAudience
 from .routes import entries, health
 from .settings import Settings
+
+
+DEFAULT_AUDIENCES: list[tuple[str, str]] = [
+    ("resident", "Resident-only content"),
+    ("woffer", "Work-off resident content"),
+    ("visitor", "Visitor-facing content"),
+]
+
+DEFAULT_ROLES: list[dict[str, object]] = [
+    {
+        "name": "admin",
+        "description": "Full administrative access",
+        "is_admin": True,
+        "audiences": "*",
+    },
+    {
+        "name": "resident",
+        "description": "Resident role with standard access",
+        "is_admin": False,
+        "audiences": ["resident"],
+    },
+    {
+        "name": "woffer",
+        "description": "Work-off resident role",
+        "is_admin": False,
+        "audiences": ["woffer"],
+    },
+    {
+        "name": "visitor",
+        "description": "Visitor/read-only role",
+        "is_admin": False,
+        "audiences": ["visitor"],
+    },
+]
 
 
 def _load_or_seed_tokens(settings: Settings) -> ImgurTokens:
@@ -54,6 +89,69 @@ def _save_tokens(tokens: ImgurTokens) -> None:
         token.updated_at = tokens.updated_at
         session.commit()
 
+def _seed_roles_and_audiences() -> None:
+    with SessionLocal() as session:
+        audience_map = {
+            aud.name: aud for aud in session.execute(select(Audience)).scalars()
+        }
+        for name, description in DEFAULT_AUDIENCES:
+            audience = audience_map.get(name)
+            if not audience:
+                audience = Audience(name=name, description=description)
+                session.add(audience)
+                session.flush()
+                audience_map[name] = audience
+            elif description and audience.description != description:
+                audience.description = description
+
+        role_map = {role.name: role for role in session.execute(select(Role)).scalars()}
+        for cfg in DEFAULT_ROLES:
+            name = cfg["name"]
+            description = cfg.get("description")
+            is_admin = bool(cfg.get("is_admin"))
+            role = role_map.get(name)
+            if not role:
+                role = Role(
+                    name=name,
+                    description=description,
+                    is_admin=is_admin,
+                )
+                session.add(role)
+                session.flush()
+                role_map[name] = role
+            else:
+                role.is_admin = is_admin
+                if description and role.description != description:
+                    role.description = description
+
+            desired = cfg.get("audiences")
+            desired_ids: set[str]
+            if desired == "*":
+                desired_ids = {aud.id for aud in audience_map.values()}
+            else:
+                desired_ids = {
+                    audience_map[aud_name].id
+                    for aud_name in (desired or [])
+                    if aud_name in audience_map
+                }
+
+            if not desired_ids:
+                continue
+
+            existing_ids = {
+                row[0]
+                for row in session.execute(
+                    select(RoleAudience.audience_id).where(
+                        RoleAudience.role_id == role.id
+                    )
+                )
+            }
+            missing = desired_ids - existing_ids
+            for audience_id in missing:
+                session.add(RoleAudience(role_id=role.id, audience_id=audience_id))
+
+        session.commit()
+
 
 def create_app(settings: Settings) -> FastAPI:
 
@@ -63,6 +161,7 @@ def create_app(settings: Settings) -> FastAPI:
         init_db()
 
         tokens = _load_or_seed_tokens(settings)
+        _seed_roles_and_audiences()
 
         assert settings.imgur is not None, "Please set imgur settings, they are missing"
         assert (
