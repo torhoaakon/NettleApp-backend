@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-# Store a SQLite file at the project root (NettleApp-backend/nettle.db) by default.
+# Store a SQLite file at the project root (backend/nettle.db) by default.
 _ROOT_DIR = Path(__file__).resolve().parents[2]
 _env_db_file = os.getenv("NETTLE_DB_FILE")
 if _env_db_file:
