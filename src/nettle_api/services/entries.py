@@ -71,13 +71,13 @@ class EntryService:
         unique_tags = sorted(
             {tag.strip() for tag in tags if tag is not None and tag.strip()}
         )
-        self.session.execute(
-            delete(EntryTag).where(EntryTag.entry_id == entry.id)
-        )
         if not unique_tags:
+            self.session.execute(
+                delete(EntryTag).where(EntryTag.entry_id == entry.id)
+            )
             return []
 
-        existing = {
+        tag_ids = {
             row[0]: row[1]
             for row in self.session.execute(
                 select(Tag.name, Tag.id).where(Tag.name.in_(unique_tags))
@@ -85,15 +85,33 @@ class EntryService:
         }
 
         for name in unique_tags:
-            if name in existing:
+            if name in tag_ids:
                 continue
             tag = Tag(name=name)
             self.session.add(tag)
             self.session.flush()
-            existing[name] = tag.id
+            tag_ids[name] = tag.id
 
-        for name in unique_tags:
-            self.session.add(EntryTag(entry_id=entry.id, tag_id=existing[name]))
+        desired_ids = {tag_ids[name] for name in unique_tags}
+        current_ids = {
+            row[0]
+            for row in self.session.execute(
+                select(EntryTag.tag_id).where(EntryTag.entry_id == entry.id)
+            )
+        }
+
+        to_delete = current_ids - desired_ids
+        if to_delete:
+            self.session.execute(
+                delete(EntryTag).where(
+                    EntryTag.entry_id == entry.id,
+                    EntryTag.tag_id.in_(to_delete),
+                )
+            )
+
+        to_add = desired_ids - current_ids
+        for tag_id in to_add:
+            self.session.add(EntryTag(entry_id=entry.id, tag_id=tag_id))
 
         return unique_tags
 
