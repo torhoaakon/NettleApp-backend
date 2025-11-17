@@ -43,14 +43,14 @@ class EntryIn(BaseModel):
     name: str
     description: Optional[str] = None
     audience_ids: list[str]
-    tags: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list, max_length=20)
 
 
 class EntryUp(BaseModel):
     name: Optional[str]
     description: Optional[str] = None
     audience_ids: Optional[list[str]] = None
-    tags: Optional[list[str]] = None
+    tags: Optional[list[str]] = Field(default=None, max_length=20)
 
 
 class IconMeta(BaseModel):

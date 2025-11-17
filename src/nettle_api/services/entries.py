@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+import regex as re
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from nettle_api.models import Entry, EntryAudience, EntryTag, Tag, _uuid_str
+
+
+TAG_PATTERN = re.compile(r"^[\p{L}\p{N}\-_ ]+$", re.UNICODE)
+MAX_TAG_LENGTH = 100
 
 
 class EntryService:
@@ -68,9 +73,20 @@ class EntryService:
         return ids
 
     def replace_entry_tags(self, entry: Entry, tags: Iterable[str]) -> list[str]:
-        unique_tags = sorted(
-            {tag.strip() for tag in tags if tag is not None and tag.strip()}
-        )
+        cleaned: set[str] = set()
+        for raw in tags:
+            if raw is None:
+                continue
+            tag = raw.strip()
+            if not tag:
+                continue
+            if len(tag) > MAX_TAG_LENGTH:
+                raise ValueError(f"Tag '{tag}' exceeds {MAX_TAG_LENGTH} characters")
+            if not TAG_PATTERN.fullmatch(tag):
+                raise ValueError(f"Tag '{tag}' contains invalid characters")
+            cleaned.add(tag)
+
+        unique_tags = sorted(cleaned)
         if not unique_tags:
             self.session.execute(
                 delete(EntryTag).where(EntryTag.entry_id == entry.id)
