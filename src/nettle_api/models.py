@@ -116,3 +116,25 @@ class EntryAudience(Base):
     audience_id: Mapped[str] = mapped_column(
         String, ForeignKey("audiences.id", ondelete="CASCADE"), nullable=False
     )
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[str] = mapped_column(
+        String, primary_key=True, default=_uuid_str, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+
+
+class EntryTag(Base):
+    __tablename__ = "entry_tags"
+    __table_args__ = (UniqueConstraint("entry_id", "tag_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entry_id: Mapped[str] = mapped_column(
+        String, ForeignKey("entries.id", ondelete="CASCADE"), nullable=False
+    )
+    tag_id: Mapped[str] = mapped_column(
+        String, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False
+    )

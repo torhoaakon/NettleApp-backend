@@ -4,7 +4,7 @@ from typing import Dict, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from nettle_api.imgur_client import ImgurClient
 from nettle_api.models import Entry
 from nettle_api.utils import utcnow
@@ -17,7 +17,7 @@ from ..services.entries import EntryService
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
-DB_ENTRY_VERSION = "0.2.6"
+DB_ENTRY_VERSION = "0.3.0"
 
 
 # ========== Globals ====================
@@ -31,6 +31,7 @@ class EntryOut(BaseModel):
     name: str
     description: str
     audience_ids: list[str]
+    tags: list[str]
     icon: IconMeta
     created_at: float
     created_by: str
@@ -42,12 +43,14 @@ class EntryIn(BaseModel):
     name: str
     description: Optional[str] = None
     audience_ids: list[str]
+    tags: list[str] = Field(default_factory=list)
 
 
 class EntryUp(BaseModel):
     name: Optional[str]
     description: Optional[str] = None
     audience_ids: Optional[list[str]] = None
+    tags: Optional[list[str]] = None
 
 
 class IconMeta(BaseModel):
@@ -96,7 +99,9 @@ async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta) -> None:
             pass  # TODO: log warning once logger available
 
 
-def entry_to_schema(entry: Entry, audience_ids: list[str]) -> EntryOut:
+def entry_to_schema(
+    entry: Entry, audience_ids: list[str], tags: list[str]
+) -> EntryOut:
     icon_meta = IconMeta(
         urls=entry.icon_urls or {},
         ids=entry.icon_ids or {},
@@ -106,6 +111,7 @@ def entry_to_schema(entry: Entry, audience_ids: list[str]) -> EntryOut:
         name=entry.name,
         description=entry.description or "",
         audience_ids=audience_ids,
+        tags=tags,
         icon=icon_meta,
         created_at=entry.created_at,
         created_by=entry.created_by,
@@ -183,9 +189,10 @@ async def new_entry(
         icon_ids=icon_meta.ids if icon_meta else None,
     )
     assigned_audiences = service.replace_entry_audiences(entry, audience_ids)
+    assigned_tags = service.replace_entry_tags(entry, json.tags)
 
     try:
-        return entry_to_schema(entry, assigned_audiences)
+        return entry_to_schema(entry, assigned_audiences, assigned_tags)
     except ValidationError as e:
         raise internal_model_error("EntryOut", e)
 
@@ -214,6 +221,7 @@ async def update_entry(
         raise HTTPException(status_code=404, detail="Entry was not found.")
 
     entry_audiences = service.list_entry_audience_ids(entry.id)
+    entry_tags = service.list_entry_tags(entry.id)
     ensure_user_can_access_entry(user, entry_audiences)
 
     timestamp = utcnow().timestamp()
@@ -238,11 +246,13 @@ async def update_entry(
     if json.audience_ids is not None:
         new_audience_ids = ensure_assignable_audiences(user, json.audience_ids)
         entry_audiences = service.replace_entry_audiences(entry, new_audience_ids)
+    if json.tags is not None:
+        entry_tags = service.replace_entry_tags(entry, json.tags)
 
     if new_icon_meta and old_icon_meta.ids:
         await delete_old_imgur_images(imgur, old_icon_meta)
 
     try:
-        return entry_to_schema(updated_entry, entry_audiences)
+        return entry_to_schema(updated_entry, entry_audiences, entry_tags)
     except ValidationError as e:
         raise internal_model_error("EntryOut", e)

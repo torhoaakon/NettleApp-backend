@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import Entry, EntryAudience
+from nettle_api.models import Entry, EntryAudience, EntryTag, Tag
 
 
 class EntryService:
@@ -49,6 +48,14 @@ class EntryService:
         )
         return sorted(row[0] for row in self.session.execute(stmt))
 
+    def list_entry_tags(self, entry_id: str) -> list[str]:
+        stmt = (
+            select(Tag.name)
+            .join(EntryTag, EntryTag.tag_id == Tag.id)
+            .where(EntryTag.entry_id == entry_id)
+        )
+        return sorted(row[0] for row in self.session.execute(stmt))
+
     def replace_entry_audiences(
         self, entry: Entry, audience_ids: Iterable[str]
     ) -> list[str]:
@@ -59,6 +66,36 @@ class EntryService:
         for aud_id in ids:
             self.session.add(EntryAudience(entry_id=entry.id, audience_id=aud_id))
         return ids
+
+    def replace_entry_tags(self, entry: Entry, tags: Iterable[str]) -> list[str]:
+        unique_tags = sorted(
+            {tag.strip() for tag in tags if tag is not None and tag.strip()}
+        )
+        self.session.execute(
+            delete(EntryTag).where(EntryTag.entry_id == entry.id)
+        )
+        if not unique_tags:
+            return []
+
+        existing = {
+            row[0]: row[1]
+            for row in self.session.execute(
+                select(Tag.name, Tag.id).where(Tag.name.in_(unique_tags))
+            )
+        }
+
+        for name in unique_tags:
+            if name in existing:
+                continue
+            tag = Tag(name=name)
+            self.session.add(tag)
+            self.session.flush()
+            existing[name] = tag.id
+
+        for name in unique_tags:
+            self.session.add(EntryTag(entry_id=entry.id, tag_id=existing[name]))
+
+        return unique_tags
 
     def update_entry(
         self,
