@@ -1,7 +1,3 @@
-from dotenv import load_dotenv
-
-load_dotenv()
-
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -58,9 +54,8 @@ def _load_or_seed_tokens(settings: Settings) -> ImgurTokens:
             tokens.updated_at = token.updated_at
             return tokens
 
-    src = settings.secrets.imgur if settings.secrets else settings.imgur
-    access = src.access_token or ""
-    refresh = src.refresh_token or ""
+    access = settings.imgur.access_token or ""
+    refresh = settings.imgur.refresh_token or ""
     tokens = ImgurTokens(access, refresh)
 
     with SessionLocal() as session:

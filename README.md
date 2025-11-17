@@ -3,6 +3,12 @@
 - By default the API stores its SQLite database at `NettleApp-backend/nettle.db`.
 - Override the location by setting `NETTLE_DB_FILE` to an absolute path or a path relative to the repo root before starting the app, e.g. `NETTLE_DB_FILE=~/.local/share/nettle/nettle.db uv run python -m nettle_api`.
 
+## Configuration
+
+- Base defaults live in `config/app.toml`; add overrides in `config/app.local.toml` if you need repo-specific tweaks that should not leak upstream.
+- Secrets now live in `.env` at the repo root (same folder as `pyproject.toml`). Populate nested keys for Pydantic settings (e.g. `IMGUR__CLIENT_ID`, `IMGUR__CLIENT_SECRET`, `IMGUR__ACCESS_TOKEN`, `IMGUR__REFRESH_TOKEN`).
+- `.env` is loaded automatically before any module (including Auth0 helpers) touches environment variables, so you can simply run `UV_CACHE_DIR=.uv-cache uv run python -m nettle_api` after creating the file.
+
 ### Service layer
 
 - Persistence logic for entries and users lives under `src/nettle_api/services/`. Routes consume these services instead of reaching directly into SQLAlchemy so the code stays reusable and easy to unit test. Add future domain logic in this package to keep the pattern consistent.

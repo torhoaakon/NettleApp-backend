@@ -3,6 +3,9 @@ from pathlib import Path
 from pydantic import AnyHttpUrl, BaseModel, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+BASE_DIR = Path(__file__).resolve().parents[2]
+ENV_FILE = BASE_DIR / ".env"
+
 
 class AppCfg(BaseModel):
     appname: str
@@ -21,43 +24,29 @@ class ImgurCfg(BaseModel):
     refresh_token: str | None = None
 
 
-class ImgurSecrets(BaseModel):
-    client_id: str
-    client_secret: str
-    access_token: str
-    refresh_token: str
-
-
-class Secrets(BaseModel):
-    imgur: ImgurSecrets
-
-
 class Settings(BaseSettings):
     """
     Loads from (in order of precedence):
-      1) Environment variables (including nested like IMGUR__CLIENT_ID)
-      2) config/secrets.env (KEY=VALUE lines)  [we inject into env]
-      3) config/app.local.toml (optional)
-      4) config/app.toml (defaults)
+      1) Environment variables (including `.env` values, nested like IMGUR__CLIENT_ID)
+      2) config/app.local.toml (optional, overrides below)
+      3) config/app.toml (defaults)
     """
 
     model_config = SettingsConfigDict(
         env_nested_delimiter="__",
         extra="ignore",
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
     )
 
     server: ServerCfg = ServerCfg()
     imgur: ImgurCfg
-
-    secrets: Secrets | None = None
 
     @classmethod
     def load(
         cls,
         app_toml: Path = Path("config/app.toml"),
         app_local_toml: Path | None = Path("config/app.local.toml"),
-        secrets: Path | None = Path("config/secrets.toml"),
-        # secrets_env: Path | None = Path("config/secrets.env"),
     ) -> "Settings":
         import tomllib
 
@@ -66,9 +55,6 @@ class Settings(BaseSettings):
             data |= tomllib.loads(app_toml.read_text("utf-8"))
         if app_local_toml and app_local_toml.is_file():
             data |= tomllib.loads(app_local_toml.read_text("utf-8"))
-
-        if secrets and secrets.is_file():
-            data["secrets"] = tomllib.loads(secrets.read_text("utf-8"))
 
         try:
             return cls(**data)
@@ -80,10 +66,6 @@ class Settings(BaseSettings):
                 files.append(str(app_toml))
             if app_local_toml and app_local_toml.is_file():
                 files.append(str(app_local_toml))
-            # if secrets_env and secrets_env.is_file():
-            #     files.append(str(secrets_env) + " (env)")
-            if secrets and secrets.is_file():
-                files.append(str(secrets))
 
             if files:
                 lines.append(f"Loaded configuration from: {', '.join(files)}")

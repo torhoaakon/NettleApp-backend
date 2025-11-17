@@ -1,4 +1,10 @@
+from pathlib import Path
+
 import uvicorn
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(BASE_DIR / ".env")
 
 __all__ = ["main"]
 
