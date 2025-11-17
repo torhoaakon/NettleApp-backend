@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import Entry, EntryAudience, EntryTag, Tag
+from nettle_api.models import Entry, EntryAudience, EntryTag, Tag, _uuid_str
 
 
 class EntryService:
@@ -87,9 +87,8 @@ class EntryService:
         for name in unique_tags:
             if name in tag_ids:
                 continue
-            tag = Tag(name=name)
+            tag = Tag(id=_uuid_str(), name=name)
             self.session.add(tag)
-            self.session.flush()
             tag_ids[name] = tag.id
 
         desired_ids = {tag_ids[name] for name in unique_tags}
