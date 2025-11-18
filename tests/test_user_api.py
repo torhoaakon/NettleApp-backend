@@ -36,6 +36,7 @@ def build_context(
     *,
     role_names: list[str] | None = None,
     audience_ids: set[str] | None = None,
+    audience_names: set[str] | None = None,
     is_admin: bool = False,
 ) -> CurrentUserContext:
     roles = [
@@ -46,6 +47,7 @@ def build_context(
         user=user,
         roles=roles,
         audience_ids=set(audience_ids or set()),
+        audience_names=set(audience_names or set()),
         is_admin=is_admin,
     )
 
