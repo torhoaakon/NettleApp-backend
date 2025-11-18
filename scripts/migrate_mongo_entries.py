@@ -6,20 +6,20 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
+import os
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 from pymongo import MongoClient
-from sqlalchemy import select
 
 from nettle_api.db import SessionLocal, init_db
-from nettle_api.models import Entry
 from nettle_api.services.entries import EntryService
 from nettle_api.services.tags import TagService
 
 DEFAULT_OWNER_MAP = {
     # "Old Name": "user-id",
+    "Tor": "tor-id",
 }
 
 
@@ -34,7 +34,6 @@ def load_owner_map(path: Path | None) -> dict[str, str]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Migrate Mongo entries to SQL")
-    parser.add_argument("mongo_uri", help="MongoDB connection string")
     parser.add_argument("mongo_db", help="MongoDB database name")
     parser.add_argument(
         "--collection",
@@ -49,7 +48,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Only print planned operations without writing to SQL",
+        default=True,
+        help="Only print planned operations without writing to SQL (default)",
     )
     return parser.parse_args()
 
@@ -90,10 +90,15 @@ def convert_entry(doc: dict[str, Any], owners: dict[str, str]) -> dict[str, Any]
 
 
 def main() -> None:
+    load_dotenv()
     args = parse_args()
     owners = load_owner_map(args.owner_map)
 
-    client = MongoClient(args.mongo_uri)
+    mongo_uri = os.getenv("MONGO_URI")
+    if not mongo_uri:
+        raise SystemExit("MONGO_URI is not set; please add it to your environment/.env")
+
+    client = MongoClient(mongo_uri)
     collection = client[args.mongo_db][args.collection]
 
     init_db()
@@ -109,7 +114,9 @@ def main() -> None:
         doc_id = str(doc.get("_id"))
         try:
             payload = convert_entry(doc, owners)
-            tag_ids = tag_service.ensure_tags(payload.pop("tags", []), allow_create=True)
+            tag_ids = tag_service.ensure_tags(
+                payload.pop("tags", []), allow_create=True
+            )
             if args.dry_run:
                 print(f"Would migrate {doc_id}: {payload['name']}")
                 continue
