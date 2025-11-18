@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import Entry, EntryAudience, EntryTag
+from nettle_api.models import Entry, EntryAudience, EntryTag, Tag
 
 
 class EntryService:
