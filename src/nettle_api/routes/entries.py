@@ -12,12 +12,14 @@ from nettle_api.utils import utcnow
 from ..deps import CurUser, DBClient, get_imgur
 from ..image_utils import make_variants
 from ..services.entries import EntryService
+from ..services.tags import TagService
 
 # ========== Constants ==================
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 DB_ENTRY_VERSION = "0.3.0"
+TAG_CREATOR_AUDIENCE = "allow new tags"
 
 
 # ========== Globals ====================
@@ -158,6 +160,21 @@ def ensure_user_can_access_entry(user: CurUser, entry_audiences: list[str]) -> N
         raise HTTPException(status_code=403, detail="You cannot access this entry.")
 
 
+def ensure_tags_allowed(
+    user: CurUser, tags: list[str], db: DBClient
+) -> dict[str, str]:
+    if not tags:
+        return {}
+    tag_service = TagService(db)
+    allow_create = user.is_admin or (TAG_CREATOR_AUDIENCE in user.audience_names)
+    try:
+        return tag_service.ensure_tags(tags, allow_create=allow_create)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.put("/new", summary="Insert new entry; optional multi-size icon upload")
 async def new_entry(
     user: CurUser,
@@ -189,7 +206,8 @@ async def new_entry(
         icon_ids=icon_meta.ids if icon_meta else None,
     )
     assigned_audiences = service.replace_entry_audiences(entry, audience_ids)
-    assigned_tags = service.replace_entry_tags(entry, json.tags)
+    tag_map = ensure_tags_allowed(user, json.tags, db)
+    assigned_tags = service.replace_entry_tags(entry, tag_map)
 
     try:
         return entry_to_schema(entry, assigned_audiences, assigned_tags)
@@ -247,7 +265,8 @@ async def update_entry(
         new_audience_ids = ensure_assignable_audiences(user, json.audience_ids)
         entry_audiences = service.replace_entry_audiences(entry, new_audience_ids)
     if json.tags is not None:
-        entry_tags = service.replace_entry_tags(entry, json.tags)
+        tag_map = ensure_tags_allowed(user, json.tags, db)
+        entry_tags = service.replace_entry_tags(entry, tag_map)
 
     if new_icon_meta and old_icon_meta.ids:
         await delete_old_imgur_images(imgur, old_icon_meta)

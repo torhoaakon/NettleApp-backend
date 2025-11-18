@@ -41,6 +41,7 @@ class CurrentUserContext:
     user: User
     roles: list[Role]
     audience_ids: set[str]
+    audience_names: set[str]
     is_admin: bool
 
     def __getattr__(self, item: str) -> Any:
@@ -69,13 +70,16 @@ def get_current_user(
 
     role_service = RoleService(service.session)
     roles = role_service.get_roles_for_user(user.id)
-    audience_ids = role_service.get_audience_ids_for_roles(role.id for role in roles)
+    audiences = role_service.get_audiences_for_roles(role.id for role in roles)
+    audience_ids = {aud.id for aud in audiences}
+    audience_names = {aud.name for aud in audiences}
     is_admin = any(role.is_admin for role in roles)
 
     return CurrentUserContext(
         user=user,
         roles=roles,
         audience_ids=audience_ids,
+        audience_names=audience_names,
         is_admin=is_admin,
     )
 

@@ -20,12 +20,17 @@ class RoleService:
         )
         return list(self.session.scalars(stmt))
 
-    def get_audience_ids_for_roles(self, role_ids: Iterable[str]) -> set[str]:
+    def get_audiences_for_roles(self, role_ids: Iterable[str]) -> list[Audience]:
         ids = list(role_ids)
         if not ids:
-            return set()
-        stmt = select(RoleAudience.audience_id).where(RoleAudience.role_id.in_(ids))
-        return {row[0] for row in self.session.execute(stmt)}
+            return []
+        stmt = (
+            select(Audience)
+            .join(RoleAudience, RoleAudience.audience_id == Audience.id)
+            .where(RoleAudience.role_id.in_(ids))
+            .order_by(Audience.name)
+        )
+        return list(self.session.scalars(stmt))
 
     def list_roles(self) -> list[Role]:
         stmt = select(Role).order_by(Role.name)

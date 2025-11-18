@@ -15,6 +15,7 @@ DEFAULT_AUDIENCES: list[tuple[str, str]] = [
     ("resident", "Resident-only content"),
     ("woffer", "Work-off resident content"),
     ("visitor", "Visitor-facing content"),
+    ("allow new tags", "Allowed to create tags"),
 ]
 
 DEFAULT_ROLES: list[dict[str, object]] = [
@@ -28,7 +29,7 @@ DEFAULT_ROLES: list[dict[str, object]] = [
         "name": "resident",
         "description": "Resident role with standard access",
         "is_admin": False,
-        "audiences": ["resident"],
+        "audiences": ["resident", "allow new tags"],
     },
     {
         "name": "woffer",

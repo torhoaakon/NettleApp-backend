@@ -1,16 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-import regex as re
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import Entry, EntryAudience, EntryTag, Tag, _uuid_str
-
-
-TAG_PATTERN = re.compile(r"^[\p{L}\p{N}\-_ ]+$", re.UNICODE)
-MAX_TAG_LENGTH = 100
+from nettle_api.models import Entry, EntryAudience, EntryTag
 
 
 class EntryService:
@@ -72,42 +67,17 @@ class EntryService:
             self.session.add(EntryAudience(entry_id=entry.id, audience_id=aud_id))
         return ids
 
-    def replace_entry_tags(self, entry: Entry, tags: Iterable[str]) -> list[str]:
-        cleaned: set[str] = set()
-        for raw in tags:
-            if raw is None:
-                continue
-            tag = raw.strip()
-            if not tag:
-                continue
-            if len(tag) > MAX_TAG_LENGTH:
-                raise ValueError(f"Tag '{tag}' exceeds {MAX_TAG_LENGTH} characters")
-            if not TAG_PATTERN.fullmatch(tag):
-                raise ValueError(f"Tag '{tag}' contains invalid characters")
-            cleaned.add(tag)
-
-        unique_tags = sorted(cleaned)
-        if not unique_tags:
+    def replace_entry_tags(
+        self, entry: Entry, tag_ids_by_name: Mapping[str, str]
+    ) -> list[str]:
+        names = sorted(tag_ids_by_name)
+        if not names:
             self.session.execute(
                 delete(EntryTag).where(EntryTag.entry_id == entry.id)
             )
             return []
 
-        tag_ids = {
-            row[0]: row[1]
-            for row in self.session.execute(
-                select(Tag.name, Tag.id).where(Tag.name.in_(unique_tags))
-            )
-        }
-
-        for name in unique_tags:
-            if name in tag_ids:
-                continue
-            tag = Tag(id=_uuid_str(), name=name)
-            self.session.add(tag)
-            tag_ids[name] = tag.id
-
-        desired_ids = {tag_ids[name] for name in unique_tags}
+        desired_ids = {tag_ids_by_name[name] for name in names}
         current_ids = {
             row[0]
             for row in self.session.execute(
@@ -128,7 +98,7 @@ class EntryService:
         for tag_id in to_add:
             self.session.add(EntryTag(entry_id=entry.id, tag_id=tag_id))
 
-        return unique_tags
+        return names
 
     def update_entry(
         self,
