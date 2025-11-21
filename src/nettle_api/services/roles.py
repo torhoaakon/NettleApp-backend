@@ -63,6 +63,21 @@ class RoleService:
         )
         return list(self.session.scalars(stmt))
 
+    def roles_by_user_ids(self, user_ids: Iterable[str]) -> dict[str, list[Role]]:
+        ids = list(user_ids)
+        if not ids:
+            return {}
+        stmt = (
+            select(Role, UserRole.user_id)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .where(UserRole.user_id.in_(ids))
+            .order_by(Role.name)
+        )
+        mapping: dict[str, list[Role]] = {uid: [] for uid in ids}
+        for role, user_id in self.session.execute(stmt):
+            mapping.setdefault(user_id, []).append(role)
+        return mapping
+
     def assign_role_to_user(self, user_id: str, role_id: str) -> None:
         user = self.session.get(User, user_id)
         if not user:

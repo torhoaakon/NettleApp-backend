@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from nettle_api.models import User
+from nettle_api.models import User, UserRole
 
 
 class UserService:
@@ -35,3 +35,32 @@ class UserService:
         self.session.add(user)
         self.session.flush()
         return user
+
+    def list_users(
+        self,
+        *,
+        search: str | None = None,
+        role_id: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[User]:
+        stmt = select(User)
+
+        if role_id:
+            stmt = stmt.join(UserRole, UserRole.user_id == User.id).where(
+                UserRole.role_id == role_id
+            )
+
+        term = (search or "").strip().lower()
+        if term:
+            like = f"%{term}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(User.email).like(like),
+                    func.lower(User.auth_subject).like(like),
+                )
+            )
+
+        stmt = stmt.distinct(User.id).order_by(User.email, User.id)
+        stmt = stmt.offset(max(offset, 0)).limit(max(1, min(limit, 200)))
+        return list(self.session.scalars(stmt))

@@ -1,10 +1,20 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from nettle_api.api.auth import CurrentUserClaims, UserClaims
-from nettle_api.deps import CurUser
+from nettle_api.deps import CurUser, DBClient
+from nettle_api.services.roles import RoleService
+from nettle_api.services.users import UserService
 
 router = APIRouter()
+
+
+def ensure_admin(user: CurUser) -> None:
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privilege required",
+        )
 
 
 class UserOut(BaseModel):
@@ -15,6 +25,20 @@ class UserOut(BaseModel):
     roles: list[str]
     audiences: list[str]
     is_admin: bool = False
+
+
+class RoleInfo(BaseModel):
+    id: str
+    name: str
+    is_admin: bool
+
+
+class ManagedUserOut(BaseModel):
+    id: str
+    auth_provider: str
+    auth_subject: str
+    email: str | None = None
+    roles: list[RoleInfo]
 
 
 @router.get("/me")
@@ -33,3 +57,52 @@ async def profile(user: CurUser):
         audiences=sorted(user.audience_ids),
         is_admin=user.is_admin,
     )
+
+
+@router.get("")
+async def list_users(
+    current: CurUser,
+    db: DBClient,
+    search: str | None = None,
+    role_id: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[ManagedUserOut]:
+    ensure_admin(current)
+    user_service = UserService(db)
+    role_service = RoleService(db)
+
+    users = user_service.list_users(
+        search=search, role_id=role_id, limit=limit, offset=offset
+    )
+    role_map = role_service.roles_by_user_ids(user.id for user in users)
+
+    return [
+        ManagedUserOut(
+            id=user.id,
+            auth_provider=user.auth_provider,
+            auth_subject=user.auth_subject,
+            email=user.email,
+            roles=[
+                RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin)
+                for role in role_map.get(user.id, [])
+            ],
+        )
+        for user in users
+    ]
+
+
+@router.post("/{user_id}/roles/{role_id}", status_code=201)
+async def grant_user_role(
+    user_id: str,
+    role_id: str,
+    current: CurUser,
+    db: DBClient,
+):
+    ensure_admin(current)
+    service = RoleService(db)
+    try:
+        service.assign_role_to_user(user_id=user_id, role_id=role_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"status": "assigned", "user_id": user_id, "role_id": role_id}
