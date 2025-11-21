@@ -92,6 +92,24 @@ async def list_users(
     ]
 
 
+@router.get("/{user_id}/roles")
+async def list_roles_for_user(
+    user_id: str,
+    current: CurUser,
+    db: DBClient,
+) -> list[RoleInfo]:
+    ensure_admin(current)
+    role_service = RoleService(db)
+    roles = role_service.get_roles_for_user(user_id)
+    if not roles:
+        user_service = UserService(db)
+        if not user_service.get_by_id(user_id):
+            raise HTTPException(status_code=404, detail="User not found")
+    return [
+        RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin) for role in roles
+    ]
+
+
 @router.post("/{user_id}/roles/{role_id}", status_code=201)
 async def grant_user_role(
     user_id: str,
@@ -106,3 +124,18 @@ async def grant_user_role(
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return {"status": "assigned", "user_id": user_id, "role_id": role_id}
+
+
+@router.delete("/{user_id}/roles/{role_id}")
+async def revoke_user_role(
+    user_id: str,
+    role_id: str,
+    current: CurUser,
+    db: DBClient,
+):
+    ensure_admin(current)
+    service = RoleService(db)
+    removed = service.remove_role_from_user(user_id=user_id, role_id=role_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    return {"status": "revoked", "user_id": user_id, "role_id": role_id}

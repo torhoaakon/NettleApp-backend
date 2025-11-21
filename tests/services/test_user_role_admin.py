@@ -85,3 +85,23 @@ def test_assign_role_is_idempotent(session):
         )
     ).all()
     assert len(membership_count) == 1
+
+
+def test_remove_role_from_user(session):
+    user_service = UserService(session)
+    role_service = RoleService(session)
+
+    role = role_service.session.merge(Role(name="resident", is_admin=False))
+    session.flush()
+
+    frank = user_service.create_user(
+        provider="auth0", subject="auth0|frank", email="frank@example.com"
+    )
+
+    role_service.assign_role_to_user(user_id=frank.id, role_id=role.id)
+    removed = role_service.remove_role_from_user(user_id=frank.id, role_id=role.id)
+    session.commit()
+
+    assert removed is True
+    remaining = role_service.get_roles_for_user(frank.id)
+    assert remaining == []
