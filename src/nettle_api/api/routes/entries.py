@@ -280,3 +280,19 @@ async def update_entry(
         return entry_to_schema(updated_entry, entry_audiences, entry_tags)
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=e.errors())
+
+
+@router.delete("/{entry_id}", status_code=204)
+async def delete_entry(
+    user: CurUser,
+    entry_id: str,
+    db: DBClient,
+):
+    service = EntryService(db)
+    entry = service.get_entry(entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Entry was not found.")
+    audiences = service.list_entry_audience_ids(entry.id)
+    ensure_user_can_access_entry(user, audiences)
+    service.delete_entry(entry)
+    return None

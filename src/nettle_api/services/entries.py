@@ -158,3 +158,6 @@ class EntryService:
         entry.last_modified = timestamp
         entry.last_modified_by = updated_by
         return entry
+
+    def delete_entry(self, entry: Entry) -> None:
+        self.session.delete(entry)
