@@ -1,24 +1,8 @@
-import pytest
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import select
 
-from nettle_api.db import Base
 from nettle_api.models import Role, UserRole
 from nettle_api.services.roles import RoleService
 from nettle_api.services.users import UserService
-
-
-@pytest.fixture()
-def session():
-    # Use an in-memory SQLite DB for isolation.
-    engine = create_engine("sqlite:///:memory:", future=True)
-    # Ensure models are imported so metadata is populated.
-    import nettle_api.models  # noqa: F401
-
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine, future=True)
-    with Session() as session:
-        yield session
 
 
 def test_list_users_filters_by_role_and_search(session):

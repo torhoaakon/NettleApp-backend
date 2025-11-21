@@ -90,6 +90,8 @@ class RoleService:
         )
         if not self.session.execute(stmt).scalar_one_or_none():
             self.session.add(UserRole(user_id=user_id, role_id=role_id))
+            # Flush so subsequent checks in the same transaction see the membership.
+            self.session.flush()
 
     def remove_role_from_user(self, user_id: str, role_id: str) -> bool:
         result = self.session.execute(
