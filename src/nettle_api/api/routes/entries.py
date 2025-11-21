@@ -190,12 +190,12 @@ def list_entries(
 async def new_entry(
     user: CurUser,
     db: DBClient,
-    json: str = Form(...),
+    payload: str = Form(...),
     icon: Optional[UploadFile] = File(None),
     imgur: ImgurClient = Depends(get_imgur),
 ):
-    payload = parse_entry_payload(json, EntryIn)
-    audience_ids = ensure_assignable_audiences(user, payload.audience_ids)
+    payload_model = parse_entry_payload(payload, EntryIn)
+    audience_ids = ensure_assignable_audiences(user, payload_model.audience_ids)
 
     service = EntryService(db)
     icon_meta: IconMeta | None = None
@@ -204,15 +204,15 @@ async def new_entry(
 
     timestamp = utcnow().timestamp()
     entry = service.create_entry(
-        name=payload.name,
-        description=payload.description,
+        name=payload_model.name,
+        description=payload_model.description,
         user_id=user.id,
         timestamp=timestamp,
         icon_urls=icon_meta.urls if icon_meta else None,
         icon_ids=icon_meta.ids if icon_meta else None,
     )
     assigned_audiences = service.replace_entry_audiences(entry, audience_ids)
-    tag_map = ensure_tags_allowed(user, payload.tags, db)
+    tag_map = ensure_tags_allowed(user, payload_model.tags, db)
     assigned_tags = service.replace_entry_tags(entry, tag_map)
 
     try:
@@ -228,7 +228,7 @@ async def update_entry(
     user: CurUser,
     db: DBClient,
     entry_id: str,
-    json: str = Form("{}"),
+    payload: str = Form("{}"),
     icon: Optional[UploadFile] = File(None),
     imgur: ImgurClient = Depends(get_imgur),
 ):
@@ -241,9 +241,9 @@ async def update_entry(
     ensure_user_can_access_entry(user, entry_audiences)
 
     try:
-        payload = parse_entry_payload(json, EntryUp)
+        payload_model = parse_entry_payload(payload, EntryUp)
     except HTTPException:
-        payload = EntryUp.model_validate({})
+        payload_model = EntryUp.model_validate({})
 
     timestamp = utcnow().timestamp()
     old_icon_meta = IconMeta(
@@ -258,17 +258,17 @@ async def update_entry(
         entry,
         updated_by=user.id,
         timestamp=timestamp,
-        name=payload.name,
-        description=payload.description,
+        name=payload_model.name,
+        description=payload_model.description,
         icon_urls=new_icon_meta.urls if new_icon_meta else None,
         icon_ids=new_icon_meta.ids if new_icon_meta else None,
     )
 
-    if payload.audience_ids is not None:
-        new_audience_ids = ensure_assignable_audiences(user, payload.audience_ids)
+    if payload_model.audience_ids is not None:
+        new_audience_ids = ensure_assignable_audiences(user, payload_model.audience_ids)
         entry_audiences = service.replace_entry_audiences(entry, new_audience_ids)
-    if payload.tags is not None:
-        tag_map = ensure_tags_allowed(user, payload.tags, db)
+    if payload_model.tags is not None:
+        tag_map = ensure_tags_allowed(user, payload_model.tags, db)
         entry_tags = service.replace_entry_tags(entry, tag_map)
     else:
         entry_tags = service.list_entry_tags(entry.id)

@@ -5,22 +5,26 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from pymongo import MongoClient
-
 from nettle_api.db import SessionLocal, init_db
+from nettle_api.models import Audience
 from nettle_api.services.entries import EntryService
 from nettle_api.services.tags import TagService
+from pymongo import MongoClient
+from sqlalchemy import select
 
 DEFAULT_OWNER_MAP = {
     # "Old Name": "user-id",
     "Tor": "tor-id",
 }
+
+# Assign both woffer + resident audiences to every migrated entry by default.
+DEFAULT_AUDIENCE_NAMES = ["woffer", "resident"]
 
 
 def load_owner_map(path: Path | None) -> dict[str, str]:
@@ -46,12 +50,24 @@ def parse_args() -> argparse.Namespace:
         help="JSON file mapping legacy owner names to user IDs",
     )
     parser.add_argument(
-        "--dry-run",
+        "--no-dry-run",
         action="store_true",
-        default=True,
         help="Only print planned operations without writing to SQL (default)",
     )
     return parser.parse_args()
+
+
+def resolve_audience_ids(session, names: list[str]) -> list[str]:
+    """Resolve configured audience names into database IDs."""
+    stmt = select(Audience.name, Audience.id).where(Audience.name.in_(names))
+    rows = {name: aud_id for name, aud_id in session.execute(stmt)}
+    missing = [name for name in names if name not in rows]
+    if missing:
+        raise SystemExit(
+            f"Audiences not found in database: {', '.join(missing)} "
+            "— run the API once to seed defaults."
+        )
+    return [rows[name] for name in names]
 
 
 def normalize_icon(document: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
@@ -69,6 +85,9 @@ def normalize_icon(document: dict[str, Any]) -> tuple[dict[str, str], dict[str, 
 
 
 def convert_entry(doc: dict[str, Any], owners: dict[str, str]) -> dict[str, Any]:
+    doc_id = str(doc.get("_id") or "").strip()
+    if not doc_id:
+        raise RuntimeError("Document is missing _id")
     owner = doc.get("owner") or ""
     user_id = owners.get(owner)
     if not user_id:
@@ -76,6 +95,7 @@ def convert_entry(doc: dict[str, Any], owners: dict[str, str]) -> dict[str, Any]
 
     timestamp = float(doc.get("timestamp") or 0)
     urls, ids = normalize_icon(doc)
+    ids["legacy_doc_id"] = doc_id
     tags = doc.get("tags") or []
 
     return {
@@ -87,6 +107,20 @@ def convert_entry(doc: dict[str, Any], owners: dict[str, str]) -> dict[str, Any]
         "icon_ids": ids,
         "tags": tags,
     }
+
+
+def load_existing_legacy_ids(session) -> set[str]:
+    """Collect legacy_doc_id values already persisted to avoid duplicates."""
+    from nettle_api.models import Entry
+
+    stmt = select(Entry.icon_ids)
+    ids: set[str] = set()
+    for (icon_ids,) in session.execute(stmt):
+        if isinstance(icon_ids, dict):
+            legacy = icon_ids.get("legacy_doc_id")
+            if legacy:
+                ids.add(str(legacy))
+    return ids
 
 
 def main() -> None:
@@ -105,6 +139,8 @@ def main() -> None:
     session = SessionLocal()
     entry_service = EntryService(session)
     tag_service = TagService(session)
+    audience_ids = resolve_audience_ids(session, DEFAULT_AUDIENCE_NAMES)
+    existing_legacy_ids = load_existing_legacy_ids(session)
 
     created = 0
     skipped = 0
@@ -113,14 +149,22 @@ def main() -> None:
     for doc in collection.find():
         doc_id = str(doc.get("_id"))
         try:
+            if doc_id in existing_legacy_ids:
+                print(f"Skipping {doc_id}: already migrated.")
+                skipped += 1
+                continue
             payload = convert_entry(doc, owners)
             tag_ids = tag_service.ensure_tags(
                 payload.pop("tags", []), allow_create=True
             )
-            if args.dry_run:
-                print(f"Would migrate {doc_id}: {payload['name']}")
+            if not args.no_dry_run:
+                print(
+                    f"Would migrate {doc_id}: {payload['name']} "
+                    f"(audiences: {', '.join(DEFAULT_AUDIENCE_NAMES)})"
+                )
                 continue
             entry = entry_service.create_entry(**payload)
+            entry_service.replace_entry_audiences(entry, audience_ids)
             entry_service.replace_entry_tags(entry, tag_ids)
             session.commit()
             created += 1
