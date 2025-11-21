@@ -1,10 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
-from .api.routes import entries as api_entries
-from .api.routes import tags, user
+from .api.routes import entries, tags, user
 from .db import SessionLocal, init_db
 from .imgur_client import ImgurClient, ImgurTokens
 from .models import Audience, ImgurToken, Role, RoleAudience
@@ -182,10 +182,18 @@ def create_app(settings: Settings) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     api_router = APIRouter(prefix="/api")
 
     api_router.include_router(health.router, prefix="/health")
-    api_router.include_router(api_entries.router)
+    api_router.include_router(entries.router, prefix="/entries")
     api_router.include_router(roles.router, prefix="/roles")
     api_router.include_router(user.router, prefix="/user")
     api_router.include_router(tags.router)

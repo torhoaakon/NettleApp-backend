@@ -41,6 +41,10 @@ class Settings(BaseSettings):
 
     server: ServerCfg = ServerCfg()
     imgur: ImgurCfg
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"],
+        description="Allowed CORS origins for the API",
+    )
 
     @classmethod
     def load(
