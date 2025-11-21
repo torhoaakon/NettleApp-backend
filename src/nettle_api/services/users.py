@@ -47,9 +47,12 @@ class UserService:
         stmt = select(User)
 
         if role_id:
-            stmt = stmt.join(UserRole, UserRole.user_id == User.id).where(
-                UserRole.role_id == role_id
+            role_filter = (
+                select(UserRole.user_id)
+                .where(UserRole.user_id == User.id, UserRole.role_id == role_id)
+                .exists()
             )
+            stmt = stmt.where(role_filter)
 
         term = (search or "").strip().lower()
         if term:
@@ -61,6 +64,6 @@ class UserService:
                 )
             )
 
-        stmt = stmt.distinct(User.id).order_by(User.email, User.id)
+        stmt = stmt.order_by(User.email, User.id)
         stmt = stmt.offset(max(offset, 0)).limit(max(1, min(limit, 200)))
         return list(self.session.scalars(stmt))
