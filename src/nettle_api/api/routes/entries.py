@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
 from ...deps import CurUser, DBClient, get_imgur
@@ -14,7 +14,7 @@ from ...services.entries import EntryService
 from ...services.tags import TagService
 from ...utils import utcnow
 
-router = APIRouter(prefix="/entries", tags=["entries"])
+router = APIRouter(tags=["entries"])
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 DB_ENTRY_VERSION = "0.3.0"
@@ -127,14 +127,14 @@ def ensure_user_can_access_entry(user: CurUser, entry_audiences: list[str]) -> N
     if user.is_admin:
         return
     if not entry_audiences:
-        raise HTTPException(status_code=403, detail="Entry has no audience assignments.")
+        raise HTTPException(
+            status_code=403, detail="Entry has no audience assignments."
+        )
     if not user.audience_ids.intersection(entry_audiences):
         raise HTTPException(status_code=403, detail="You cannot access this entry.")
 
 
-def ensure_tags_allowed(
-    user: CurUser, tags: list[str], db: DBClient
-) -> dict[str, str]:
+def ensure_tags_allowed(user: CurUser, tags: list[str], db: DBClient) -> dict[str, str]:
     if not tags:
         return {}
     tag_service = TagService(db)
@@ -189,9 +189,9 @@ def list_entries(
 @router.put("/new", summary="Insert new entry; optional multi-size icon upload")
 async def new_entry(
     user: CurUser,
+    db: DBClient,
     json: str = Form(...),
     icon: Optional[UploadFile] = File(None),
-    db: DBClient = Depends(),
     imgur: ImgurClient = Depends(get_imgur),
 ):
     payload = parse_entry_payload(json, EntryIn)
@@ -226,10 +226,10 @@ async def new_entry(
 )
 async def update_entry(
     user: CurUser,
+    db: DBClient,
     entry_id: str,
     json: str = Form("{}"),
     icon: Optional[UploadFile] = File(None),
-    db: DBClient = Depends(),
     imgur: ImgurClient = Depends(get_imgur),
 ):
     service = EntryService(db)
