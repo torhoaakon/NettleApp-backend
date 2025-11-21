@@ -26,11 +26,15 @@ class UserService:
         provider: str,
         subject: str,
         email: str | None = None,
+        name: str | None = None,
+        picture: str | None = None,
     ) -> User:
         user = User(
             auth_provider=provider,
             auth_subject=subject,
             email=email,
+            name=name,
+            picture=picture,
         )
         self.session.add(user)
         self.session.flush()

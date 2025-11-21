@@ -22,6 +22,8 @@ class UserOut(BaseModel):
     auth_provider: str
     auth_subject: str
     email: str | None = None
+    name: str | None = None
+    picture: str | None = None
     roles: list[str]
     audiences: list[str]
     is_admin: bool = False
@@ -38,6 +40,8 @@ class ManagedUserOut(BaseModel):
     auth_provider: str
     auth_subject: str
     email: str | None = None
+    name: str | None = None
+    picture: str | None = None
     roles: list[RoleInfo]
 
 
@@ -58,6 +62,8 @@ async def profile(user: CurUser):
         auth_provider=user.auth_provider,
         auth_subject=user.auth_subject,
         email=user.email,
+        name=user.name,
+        picture=user.picture,
         roles=[role.name for role in user.roles],
         audiences=sorted(user.audience_ids),
         is_admin=user.is_admin,
@@ -85,16 +91,18 @@ async def list_users(
     return ListUsersResponse(
         total=user_service.count_users(search=search, role_id=role_id),
         users=[
-            ManagedUserOut(
-                id=user.id,
-                auth_provider=user.auth_provider,
-                auth_subject=user.auth_subject,
-                email=user.email,
-                roles=[
-                    RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin)
-                    for role in role_map.get(user.id, [])
-                ],
-            )
+        ManagedUserOut(
+            id=user.id,
+            auth_provider=user.auth_provider,
+            auth_subject=user.auth_subject,
+            email=user.email,
+            name=user.name,
+            picture=user.picture,
+            roles=[
+                RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin)
+                for role in role_map.get(user.id, [])
+            ],
+        )
             for user in users
         ],
     )

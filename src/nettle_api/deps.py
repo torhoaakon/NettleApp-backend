@@ -59,13 +59,21 @@ def get_current_user(
     user = service.get_by_auth("auth0", sub)
     if user:
         email = claims.get("email")
+        name = claims.get("name")
+        picture = claims.get("picture")
         if email and user.email != email:
             user.email = email
+        if name and user.name != name:
+            user.name = name
+        if picture and user.picture != picture:
+            user.picture = picture
     else:
         user = service.create_user(
             provider="auth0",
             subject=sub,
             email=claims.get("email"),
+            name=claims.get("name"),
+            picture=claims.get("picture"),
         )
 
     role_service = RoleService(service.session)

@@ -47,6 +47,8 @@ class User(Base):
     auth_provider: Mapped[str] = mapped_column(String, nullable=False)
     auth_subject: Mapped[str] = mapped_column(String, nullable=False)
     email: Mapped[str | None] = mapped_column(String, nullable=True)
+    name: Mapped[str | None] = mapped_column(String, nullable=True)
+    picture: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class ImgurToken(Base):
