@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from nettle_api.models import Entry, EntryAudience, EntryTag, Tag
@@ -99,6 +99,41 @@ class EntryService:
             self.session.add(EntryTag(entry_id=entry.id, tag_id=tag_id))
 
         return names
+
+    def search_entries(
+        self,
+        *,
+        search: str | None,
+        tag_names: Iterable[str] | None,
+        audience_ids: Iterable[str],
+        is_admin: bool,
+    ) -> list[Entry]:
+        stmt = select(Entry).distinct()
+
+        tags = [t for t in (tag_names or []) if t]
+        if tags:
+            stmt = stmt.join(EntryTag, EntryTag.entry_id == Entry.id).join(
+                Tag, Tag.id == EntryTag.tag_id
+            )
+            stmt = stmt.where(Tag.name.in_(tags))
+
+        term = (search or "").strip()
+        if term:
+            like = f"%{term}%"
+            stmt = stmt.where(
+                or_(Entry.name.ilike(like), Entry.description.ilike(like))
+            )
+
+        if not is_admin:
+            audience_list = list(audience_ids)
+            if audience_list:
+                stmt = stmt.join(EntryAudience, EntryAudience.entry_id == Entry.id)
+                stmt = stmt.where(EntryAudience.audience_id.in_(audience_list))
+            else:
+                return []
+
+        stmt = stmt.order_by(Entry.created_at.desc())
+        return list(self.session.scalars(stmt))
 
     def update_entry(
         self,

@@ -3,12 +3,12 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from sqlalchemy import select
 
-from nettle_api.api.routes import user
-
+from .api.routes import entries as api_entries
+from .api.routes import tags, user
 from .db import SessionLocal, init_db
 from .imgur_client import ImgurClient, ImgurTokens
 from .models import Audience, ImgurToken, Role, RoleAudience
-from .routes import entries, health, roles
+from .routes import health, roles
 from .settings import Settings
 
 DEFAULT_AUDIENCES: list[tuple[str, str]] = [
@@ -185,9 +185,10 @@ def create_app(settings: Settings) -> FastAPI:
     api_router = APIRouter(prefix="/api")
 
     api_router.include_router(health.router, prefix="/health")
-    api_router.include_router(entries.router, prefix="/entries")
+    api_router.include_router(api_entries.router)
     api_router.include_router(roles.router, prefix="/roles")
     api_router.include_router(user.router, prefix="/user")
+    api_router.include_router(tags.router)
 
     app.include_router(api_router)
 

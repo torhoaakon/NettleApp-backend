@@ -3,38 +3,31 @@ from __future__ import annotations
 from typing import Dict, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, ValidationError
-from nettle_api.imgur_client import ImgurClient
-from nettle_api.models import Entry
-from nettle_api.utils import utcnow
 
-from ..deps import CurUser, DBClient, get_imgur
-from ..image_utils import make_variants
-from ..services.entries import EntryService
-from ..services.tags import TagService
+from ...deps import CurUser, DBClient, get_imgur
+from ...image_utils import make_variants
+from ...imgur_client import ImgurClient
+from ...models import Entry
+from ...services.entries import EntryService
+from ...services.tags import TagService
+from ...utils import utcnow
 
-# ========== Constants ==================
-
+router = APIRouter(prefix="/entries", tags=["entries"])
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 DB_ENTRY_VERSION = "0.3.0"
 TAG_CREATOR_AUDIENCE = "allow new tags"
 
 
-# ========== Globals ====================
-
-router = APIRouter()
-
-
-# ========== Schemas ====================
 class EntryOut(BaseModel):
     id: str
     name: str
     description: str
     audience_ids: list[str]
     tags: list[str]
-    icon: IconMeta
+    icon: "IconMeta"
     created_at: float
     created_by: str
     last_modified: float
@@ -45,22 +38,19 @@ class EntryIn(BaseModel):
     name: str
     description: Optional[str] = None
     audience_ids: list[str]
-    tags: list[str] = Field(default_factory=list, max_length=20)
+    tags: list[str] = Field(default_factory=list)
 
 
 class EntryUp(BaseModel):
     name: Optional[str]
     description: Optional[str] = None
     audience_ids: Optional[list[str]] = None
-    tags: Optional[list[str]] = Field(default=None, max_length=20)
+    tags: Optional[list[str]] = None
 
 
 class IconMeta(BaseModel):
     urls: Dict[str, str]
     ids: Dict[str, str]
-
-
-# ========== Helpers ====================
 
 
 async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
@@ -70,11 +60,10 @@ async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Image too large (max 5 MB).")
     try:
-        variants = make_variants(raw)  # bytes for small/medium/large
+        variants = make_variants(raw)
     except Exception as e:
         raise HTTPException(400, f"Invalid image: {e}")
 
-    # Upload each variant; collect urls and ids
     urls: Dict[str, str] = {}
     ids: Dict[str, str] = {}
     try:
@@ -85,7 +74,7 @@ async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
             if up.get("id"):
                 ids[label] = up["id"]
             elif up.get("deletehash"):
-                ids[label] = up["deletehash"]  # fallback
+                ids[label] = up["deletehash"]
     except httpx.HTTPStatusError as e:
         raise HTTPException(502, f"Imgur upload failed: {e.response.text[:200]}")
 
@@ -93,17 +82,14 @@ async def handle_icon_upload(imgur: ImgurClient, icon: UploadFile) -> IconMeta:
 
 
 async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta) -> None:
-    """Best-effort delete of old variants (if present)."""
     for label, old in meta.ids.items():
         try:
             await imgur.delete_image(old)
         except Exception:
-            pass  # TODO: log warning once logger available
+            pass
 
 
-def entry_to_schema(
-    entry: Entry, audience_ids: list[str], tags: list[str]
-) -> EntryOut:
+def entry_to_schema(entry: Entry, audience_ids: list[str], tags: list[str]) -> EntryOut:
     icon_meta = IconMeta(
         urls=entry.icon_urls or {},
         ids=entry.icon_ids or {},
@@ -120,20 +106,6 @@ def entry_to_schema(
         last_modified=entry.last_modified,
         last_modified_by=entry.last_modified_by,
     )
-
-
-def internal_model_error(model_name: str, exc: ValidationError) -> HTTPException:
-    # You can log `exc` separately; here we give the client a structured but safe message
-    return HTTPException(
-        status_code=500,
-        detail={
-            "message": f"Stored data for {model_name} is invalid.",
-            "errors": exc.errors(),  # Pydantic's structured error format
-        },
-    )
-
-
-# ========== Routes ====================
 
 
 def ensure_assignable_audiences(user: CurUser, requested: list[str]) -> list[str]:
@@ -175,21 +147,55 @@ def ensure_tags_allowed(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+def parse_entry_payload(raw: str, model_cls):
+    try:
+        return model_cls.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=exc.errors())
+
+
+@router.get("", summary="List entries")
+def list_entries(
+    user: CurUser,
+    db: DBClient,
+    search: str | None = None,
+    tags: str | None = None,
+):
+    tag_filter = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    entry_service = EntryService(db)
+    entries = entry_service.search_entries(
+        search=search,
+        tag_names=tag_filter,
+        audience_ids=user.audience_ids,
+        is_admin=user.is_admin,
+    )
+    tag_service = TagService(db)
+    all_tags = [tag.name for tag in tag_service.list_tags()]
+
+    results = []
+    for entry in entries:
+        audience_ids = entry_service.list_entry_audience_ids(entry.id)
+        if not user.is_admin and not user.audience_ids.intersection(audience_ids):
+            continue
+        tags_for_entry = entry_service.list_entry_tags(entry.id)
+        try:
+            results.append(entry_to_schema(entry, audience_ids, tags_for_entry))
+        except ValidationError as e:
+            raise HTTPException(status_code=500, detail=e.errors())
+
+    return {"entries": results, "all_tags": all_tags}
+
+
 @router.put("/new", summary="Insert new entry; optional multi-size icon upload")
 async def new_entry(
     user: CurUser,
-    # JSON fields (Content-Type: application/json)
-    json: EntryIn,
-    icon: Optional[UploadFile],
-    db: DBClient,
+    json: str = Form(...),
+    icon: Optional[UploadFile] = File(None),
+    db: DBClient = Depends(),
     imgur: ImgurClient = Depends(get_imgur),
 ):
-    """
-    - If called with `icon` set, small/medium/large variants are generated,
-      uploads all to Imgur (authenticated), deletes previously stored versions,
-      and stores the URL map + ids for future delete.
-    """
-    audience_ids = ensure_assignable_audiences(user, json.audience_ids)
+    payload = parse_entry_payload(json, EntryIn)
+    audience_ids = ensure_assignable_audiences(user, payload.audience_ids)
 
     service = EntryService(db)
     icon_meta: IconMeta | None = None
@@ -198,49 +204,46 @@ async def new_entry(
 
     timestamp = utcnow().timestamp()
     entry = service.create_entry(
-        name=json.name,
-        description=json.description,
+        name=payload.name,
+        description=payload.description,
         user_id=user.id,
         timestamp=timestamp,
         icon_urls=icon_meta.urls if icon_meta else None,
         icon_ids=icon_meta.ids if icon_meta else None,
     )
     assigned_audiences = service.replace_entry_audiences(entry, audience_ids)
-    tag_map = ensure_tags_allowed(user, json.tags, db)
+    tag_map = ensure_tags_allowed(user, payload.tags, db)
     assigned_tags = service.replace_entry_tags(entry, tag_map)
 
     try:
         return entry_to_schema(entry, assigned_audiences, assigned_tags)
     except ValidationError as e:
-        raise internal_model_error("EntryOut", e)
+        raise HTTPException(status_code=500, detail=e.errors())
 
 
-# I don't want upsert, since I want the db to give me a uuid
 @router.put(
     "/update/{entry_id}", summary="Update entry; optional multi-size icon upload"
 )
 async def update_entry(
     user: CurUser,
     entry_id: str,
-    # JSON fields (Content-Type: application/json)
-    json: EntryUp,
-    icon: Optional[UploadFile],
-    db: DBClient,
+    json: str = Form("{}"),
+    icon: Optional[UploadFile] = File(None),
+    db: DBClient = Depends(),
     imgur: ImgurClient = Depends(get_imgur),
 ):
-    """
-    - If called with `icon` set, small/medium/large variants are generated,
-      uploads all to Imgur (authenticated), deletes previously stored versions,
-      and stores the URL map + ids for future delete.
-    """
     service = EntryService(db)
     entry = service.get_entry(entry_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Entry was not found.")
 
     entry_audiences = service.list_entry_audience_ids(entry.id)
-    entry_tags = service.list_entry_tags(entry.id)
     ensure_user_can_access_entry(user, entry_audiences)
+
+    try:
+        payload = parse_entry_payload(json, EntryUp)
+    except HTTPException:
+        payload = EntryUp.model_validate({})
 
     timestamp = utcnow().timestamp()
     old_icon_meta = IconMeta(
@@ -255,18 +258,20 @@ async def update_entry(
         entry,
         updated_by=user.id,
         timestamp=timestamp,
-        name=json.name,
-        description=json.description,
+        name=payload.name,
+        description=payload.description,
         icon_urls=new_icon_meta.urls if new_icon_meta else None,
         icon_ids=new_icon_meta.ids if new_icon_meta else None,
     )
 
-    if json.audience_ids is not None:
-        new_audience_ids = ensure_assignable_audiences(user, json.audience_ids)
+    if payload.audience_ids is not None:
+        new_audience_ids = ensure_assignable_audiences(user, payload.audience_ids)
         entry_audiences = service.replace_entry_audiences(entry, new_audience_ids)
-    if json.tags is not None:
-        tag_map = ensure_tags_allowed(user, json.tags, db)
+    if payload.tags is not None:
+        tag_map = ensure_tags_allowed(user, payload.tags, db)
         entry_tags = service.replace_entry_tags(entry, tag_map)
+    else:
+        entry_tags = service.list_entry_tags(entry.id)
 
     if new_icon_meta and old_icon_meta.ids:
         await delete_old_imgur_images(imgur, old_icon_meta)
@@ -274,4 +279,4 @@ async def update_entry(
     try:
         return entry_to_schema(updated_entry, entry_audiences, entry_tags)
     except ValidationError as e:
-        raise internal_model_error("EntryOut", e)
+        raise HTTPException(status_code=500, detail=e.errors())
