@@ -16,9 +16,6 @@ from nettle_api.services.users import UserService
 
 from .settings import Settings
 
-# Namespace for custom Auth0 claims added via Actions.
-CUSTOM_CLAIM_NS = "https://nettle.app"
-
 
 def get_settings(request: Request) -> Settings:
     return request.app.state.settings  # type: ignore[attr-defined]
@@ -59,13 +56,14 @@ def get_current_user(
     if not sub:
         raise HTTPException(status_code=401, detail="JWT missing 'sub' claim")
 
-    email = claims.get(f"{CUSTOM_CLAIM_NS}/email") or claims.get("email")
-    name = claims.get(f"{CUSTOM_CLAIM_NS}/name") or claims.get("name")
-    picture = claims.get(f"{CUSTOM_CLAIM_NS}/picture") or claims.get("picture")
+    email = claims.get("email")
+    name = claims.get("name")
+    picture = claims.get("picture")
 
     user = service.get_by_auth("auth0", sub)
 
     if user:
+        # For now we simply copy the auth0 data
         if email and user.email != email:
             user.email = email
         if name and user.name != name:
