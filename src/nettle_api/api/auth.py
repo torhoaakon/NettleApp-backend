@@ -65,6 +65,7 @@ def _decode_jwt(token: str) -> UserClaims:
         )
 
     alg = header.get("alg")
+
     if alg != "RS256":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -115,11 +116,16 @@ def _decode_jwt(token: str) -> UserClaims:
 
 def verify_jwt(cred: HTTPAuthorizationCredentials = Depends(bearer)) -> UserClaims:
     if cred.scheme.lower() != "bearer":
+        print("Failed authentication: Missing Bearer token")  # TODO: logging
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing Bearer token",
         )
-    return _decode_jwt(cred.credentials)
+    try:
+        return _decode_jwt(cred.credentials)
+    except Exception as e:
+        print(f"Failed authentication: {e}")
+        raise e
 
 
 CurrentUserClaims = Annotated[UserClaims, Depends(verify_jwt)]
