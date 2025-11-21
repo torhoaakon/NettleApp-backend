@@ -67,3 +67,26 @@ class UserService:
         stmt = stmt.order_by(User.email, User.id)
         stmt = stmt.offset(max(offset, 0)).limit(max(1, min(limit, 200)))
         return list(self.session.scalars(stmt))
+
+    def count_users(self, *, search: str | None = None, role_id: str | None = None) -> int:
+        stmt = select(func.count()).select_from(User)
+
+        if role_id:
+            role_filter = (
+                select(UserRole.user_id)
+                .where(UserRole.user_id == User.id, UserRole.role_id == role_id)
+                .exists()
+            )
+            stmt = stmt.where(role_filter)
+
+        term = (search or "").strip().lower()
+        if term:
+            like = f"%{term}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(User.email).like(like),
+                    func.lower(User.auth_subject).like(like),
+                )
+            )
+
+        return self.session.execute(stmt).scalar_one()

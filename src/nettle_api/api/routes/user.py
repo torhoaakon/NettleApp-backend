@@ -41,6 +41,11 @@ class ManagedUserOut(BaseModel):
     roles: list[RoleInfo]
 
 
+class ListUsersResponse(BaseModel):
+    total: int
+    users: list[ManagedUserOut]
+
+
 @router.get("/me")
 async def me(user: CurrentUserClaims) -> UserClaims:
     return user
@@ -67,7 +72,7 @@ async def list_users(
     role_id: str | None = None,
     limit: int = 100,
     offset: int = 0,
-) -> list[ManagedUserOut]:
+) -> ListUsersResponse:
     ensure_admin(current)
     user_service = UserService(db)
     role_service = RoleService(db)
@@ -77,19 +82,22 @@ async def list_users(
     )
     role_map = role_service.roles_by_user_ids(user.id for user in users)
 
-    return [
-        ManagedUserOut(
-            id=user.id,
-            auth_provider=user.auth_provider,
-            auth_subject=user.auth_subject,
-            email=user.email,
-            roles=[
-                RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin)
-                for role in role_map.get(user.id, [])
-            ],
-        )
-        for user in users
-    ]
+    return ListUsersResponse(
+        total=user_service.count_users(search=search, role_id=role_id),
+        users=[
+            ManagedUserOut(
+                id=user.id,
+                auth_provider=user.auth_provider,
+                auth_subject=user.auth_subject,
+                email=user.email,
+                roles=[
+                    RoleInfo(id=role.id, name=role.name, is_admin=role.is_admin)
+                    for role in role_map.get(user.id, [])
+                ],
+            )
+            for user in users
+        ],
+    )
 
 
 @router.get("/{user_id}/roles")

@@ -33,6 +33,10 @@ def test_list_users_filters_by_role_and_search(session):
     by_search = user_service.list_users(search="bob")
     assert [u.id for u in by_search] == [bob.id]
 
+    assert user_service.count_users() == 2
+    assert user_service.count_users(role_id=role.id) == 1
+    assert user_service.count_users(search="alice") == 1
+
 
 def test_roles_by_user_ids_maps_roles(session):
     user_service = UserService(session)
