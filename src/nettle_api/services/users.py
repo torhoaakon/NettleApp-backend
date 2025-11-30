@@ -94,3 +94,9 @@ class UserService:
             )
 
         return self.session.execute(stmt).scalar_one()
+
+    def users_by_ids(self, user_ids: set[str]) -> dict[str, User]:
+        if not user_ids:
+            return {}
+        stmt = select(User).where(User.id.in_(user_ids))
+        return {user.id: user for user in self.session.scalars(stmt)}

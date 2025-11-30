@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Dict, Optional
+from enum import StrEnum
+from typing import Dict, Mapping, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -9,9 +10,10 @@ from pydantic import BaseModel, Field, ValidationError
 from ...deps import CurUser, DBClient, get_imgur
 from ...image_utils import make_variants
 from ...imgur_client import ImgurClient
-from ...models import Entry
+from ...models import Entry, User
 from ...services.entries import EntryService
 from ...services.tags import TagService
+from ...services.users import UserService
 from ...utils import utcnow
 
 router = APIRouter(tags=["entries"])
@@ -19,6 +21,13 @@ router = APIRouter(tags=["entries"])
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 DB_ENTRY_VERSION = "0.3.0"
 TAG_CREATOR_AUDIENCE = "allow new tags"
+
+
+class EntryUser(BaseModel):
+    id: str
+    name: str | None = None
+    email: str | None = None
+    picture: str | None = None
 
 
 class EntryOut(BaseModel):
@@ -29,9 +38,19 @@ class EntryOut(BaseModel):
     tags: list[str]
     icon: "IconMeta"
     created_at: float
-    created_by: str
+    created_by: EntryUser
     last_modified: float
-    last_modified_by: str
+    last_modified_by: EntryUser
+
+
+class EntrySort(StrEnum):
+    UPDATED = "updated"
+    CREATED = "created"
+
+
+class SortDirection(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
 
 
 class EntryIn(BaseModel):
@@ -89,7 +108,25 @@ async def delete_old_imgur_images(imgur: ImgurClient, meta: IconMeta) -> None:
             pass
 
 
-def entry_to_schema(entry: Entry, audience_ids: list[str], tags: list[str]) -> EntryOut:
+def user_summary(user_id: str, users: Mapping[str, User] | None) -> EntryUser:
+    if users and user_id in users:
+        user = users[user_id]
+        name = user.name or user.email or user.auth_subject
+        return EntryUser(
+            id=user.id,
+            name=name,
+            email=user.email,
+            picture=user.picture,
+        )
+    return EntryUser(id=user_id)
+
+
+def entry_to_schema(
+    entry: Entry,
+    audience_ids: list[str],
+    tags: list[str],
+    users: Mapping[str, User] | None = None,
+) -> EntryOut:
     icon_meta = IconMeta(
         urls=entry.icon_urls or {},
         ids=entry.icon_ids or {},
@@ -102,9 +139,9 @@ def entry_to_schema(entry: Entry, audience_ids: list[str], tags: list[str]) -> E
         tags=tags,
         icon=icon_meta,
         created_at=entry.created_at,
-        created_by=entry.created_by,
+        created_by=user_summary(entry.created_by, users),
         last_modified=entry.last_modified,
-        last_modified_by=entry.last_modified_by,
+        last_modified_by=user_summary(entry.last_modified_by, users),
     )
 
 
@@ -160,6 +197,8 @@ def list_entries(
     db: DBClient,
     search: str | None = None,
     tags: str | None = None,
+    sort: EntrySort = EntrySort.UPDATED,
+    direction: SortDirection = SortDirection.DESC,
 ):
     tag_filter = [t.strip() for t in (tags or "").split(",") if t.strip()]
     entry_service = EntryService(db)
@@ -168,9 +207,18 @@ def list_entries(
         tag_names=tag_filter,
         audience_ids=user.audience_ids,
         is_admin=user.is_admin,
+        sort_by=sort.value,
+        descending=direction == SortDirection.DESC,
     )
     tag_service = TagService(db)
     all_tags = [tag.name for tag in tag_service.list_tags()]
+    user_service = UserService(db)
+
+    user_ids: set[str] = set()
+    for entry in entries:
+        user_ids.add(entry.created_by)
+        user_ids.add(entry.last_modified_by)
+    user_map = user_service.users_by_ids(user_ids) if user_ids else {}
 
     results = []
     for entry in entries:
@@ -179,7 +227,9 @@ def list_entries(
             continue
         tags_for_entry = entry_service.list_entry_tags(entry.id)
         try:
-            results.append(entry_to_schema(entry, audience_ids, tags_for_entry))
+            results.append(
+                entry_to_schema(entry, audience_ids, tags_for_entry, user_map)
+            )
         except ValidationError as e:
             raise HTTPException(status_code=500, detail=e.errors())
 
@@ -216,7 +266,9 @@ async def new_entry(
     assigned_tags = service.replace_entry_tags(entry, tag_map)
 
     try:
-        return entry_to_schema(entry, assigned_audiences, assigned_tags)
+        return entry_to_schema(
+            entry, assigned_audiences, assigned_tags, {user.id: user.user}
+        )
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=e.errors())
 
@@ -277,7 +329,8 @@ async def update_entry(
         await delete_old_imgur_images(imgur, old_icon_meta)
 
     try:
-        return entry_to_schema(updated_entry, entry_audiences, entry_tags)
+        lookup = UserService(db).users_by_ids({entry.created_by, user.id})
+        return entry_to_schema(updated_entry, entry_audiences, entry_tags, lookup)
     except ValidationError as e:
         raise HTTPException(status_code=500, detail=e.errors())
 

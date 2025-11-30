@@ -107,6 +107,8 @@ class EntryService:
         tag_names: Iterable[str] | None,
         audience_ids: Iterable[str],
         is_admin: bool,
+        sort_by: str = "updated",
+        descending: bool = True,
     ) -> list[Entry]:
         stmt = select(Entry).distinct()
 
@@ -132,7 +134,13 @@ class EntryService:
             else:
                 return []
 
-        stmt = stmt.order_by(Entry.created_at.desc())
+        if sort_by == "updated":
+            sort_col = Entry.last_modified
+        else:
+            sort_col = Entry.created_at
+
+        sort_clause = sort_col.desc() if descending else sort_col.asc()
+        stmt = stmt.order_by(sort_clause, Entry.id)
         return list(self.session.scalars(stmt))
 
     def update_entry(
