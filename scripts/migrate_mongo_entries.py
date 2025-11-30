@@ -1,5 +1,10 @@
 #!/usr/bin/env python
-"""One-off script to migrate entries from MongoDB into the SQL store."""
+"""One-off script to migrate entries from MongoDB into the SQL store.
+
+NOTE: owner mappings must point to SQL user IDs (not Auth0 subjects). If you only
+have Auth0 subjects, resolve them to user IDs first before running this script,
+otherwise created_by/last_modified_by will be wrong.
+"""
 
 from __future__ import annotations
 
